@@ -60,4 +60,28 @@ struct RadioGroupSynchronizerTests {
     let restored = RadioGroupSynchronizer(defaults: defaults) {}
     #expect(restored.lastStation == station)
   }
+
+  @MainActor
+  @Test func attachingPausedPlayerClearsStalePlayingFlagAndPreservesStation() throws {
+    let suiteName = "RadioGroupSynchronizerTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let station = RadioStation(
+      id: try #require(UUID(uuidString: "562DF7BE-E482-4139-929A-A3104807F05F")),
+      name: "FIP",
+      streamURL: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac"))
+    )
+    let seededSynchronizer = RadioGroupSynchronizer(defaults: defaults) {}
+    seededSynchronizer.setLastStation(station)
+    seededSynchronizer.setPlaying(true)
+
+    let synchronizer = RadioGroupSynchronizer(defaults: defaults) {}
+    let player = RadioPlayer()
+    player.groupSynchronizer = synchronizer
+    let restored = RadioGroupSynchronizer(defaults: defaults) {}
+
+    #expect(restored.isPlaying == false)
+    #expect(restored.lastStation == station)
+  }
 }

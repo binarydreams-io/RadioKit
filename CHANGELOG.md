@@ -2,6 +2,13 @@
 
 All notable changes appear in this file.
 
+## 2.2.1 - 2026-12-05
+
+### Fixed
+
+- The system Pause and Toggle Playback commands now cancel a pending automatic restart while the network is offline.
+- When an app attaches its player to an App Group, widgets receive the current playback state. A cold start preserves the saved station and clears a stale playing indicator.
+
 ## 2.2.0 - 2026-12-05
 
 ### Added

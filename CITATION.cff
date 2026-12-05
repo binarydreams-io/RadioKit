@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use RadioKit in research or published software, cite this repository."
 title: "RadioKit"
 type: software
-version: 2.2.0
+version: 2.2.1
 date-released: 2026-12-05
 license: MIT
 repository-code: "https://github.com/binarydreams-io/RadioKit"

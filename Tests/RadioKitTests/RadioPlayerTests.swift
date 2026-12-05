@@ -4,6 +4,17 @@ import Testing
   import AVFoundation
 #endif
 
+enum PendingRecoveryCommand: CaseIterable {
+  case remotePause
+  case remoteToggle
+
+  var expectedResult: Bool {
+    switch self {
+    case .remotePause, .remoteToggle: true
+    }
+  }
+}
+
 @testable import RadioKit
 
 struct RadioPlayerTests {
@@ -185,6 +196,47 @@ struct RadioPlayerTests {
     #expect(player.playbackSelectionID == selectionID)
     player.pause()
     #expect(player.proxyProbe == nil)
+  }
+
+  @Test(arguments: PendingRecoveryCommand.allCases)
+  @MainActor
+  func playbackCommandsCancelPendingNetworkRecovery(command: PendingRecoveryCommand) throws {
+    let player = RadioPlayer()
+    let url = try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip"))
+    let id = try #require(UUID(uuidString: "562DF7BE-E482-4139-929A-A3104807F05F"))
+    player.station = RadioStation(id: id, name: "FIP", streamURL: url)
+    defer { player.station = nil }
+    player.isPlaybackRequested = true
+    player.handleNetworkUpdate(isSatisfied: false)
+
+    let result: Bool
+    switch command {
+    case .remotePause:
+      result = player.handleRemotePause()
+    case .remoteToggle:
+      result = player.handleRemoteToggle()
+    }
+
+    #expect(result == command.expectedResult)
+    #expect(!player.shouldResumeAfterNetworkRecovery)
+    player.handleNetworkUpdate(isSatisfied: true)
+    #expect(!player.hasPlaybackIntent)
+    #expect(player.proxyProbe == nil)
+  }
+
+  @Test @MainActor func publicTogglePreservesPendingNetworkRecovery() throws {
+    let player = RadioPlayer()
+    let url = try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip"))
+    let id = try #require(UUID(uuidString: "562DF7BE-E482-4139-929A-A3104807F05F"))
+    player.station = RadioStation(id: id, name: "FIP", streamURL: url)
+    defer { player.station = nil }
+    player.isPlaybackRequested = true
+    player.handleNetworkUpdate(isSatisfied: false)
+    player.systemIntegrationIsActive = true
+
+    #expect(!player.togglePlayback())
+    #expect(player.shouldResumeAfterNetworkRecovery)
+    #expect(player.status == .networkLost)
   }
 
   @Test @MainActor func bufferingDeadlineAdvancesToProxyAndPauseCancelsItsProbe() async throws {

@@ -144,7 +144,11 @@ import Observation
   var chain: StreamChain?
 
   /// The App Group synchronizer that receives station and playback changes.
-  public var groupSynchronizer: RadioGroupSynchronizer?
+  public var groupSynchronizer: RadioGroupSynchronizer? {
+    didSet {
+      groupSynchronizer?.setPlaying(playback == .playing)
+    }
+  }
 
   /// The song that the current stream reports, if available.
   public internal(set) var song: RadioSong? {

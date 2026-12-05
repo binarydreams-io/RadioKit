@@ -6,6 +6,10 @@
 //
 
 extension RadioPlayer {
+  private var hasCancellablePlaybackIntent: Bool {
+    isPlaybackRequested || shouldResumeAfterNetworkRecovery
+  }
+
   /// Starts playback of the selected station.
   public func play() {
     _ = startPlayback()
@@ -67,7 +71,7 @@ extension RadioPlayer {
 
   func allowsPlaybackContinuation(_ continuation: PlaybackContinuation = .automatic) -> Bool {
     guard playbackContinuationHandler?(continuation) == false else { return true }
-    if isPlaybackRequested || shouldResumeAfterNetworkRecovery {
+    if hasCancellablePlaybackIntent {
       pause(keepingStatus: nil, preservingRecoveryIntent: false)
     }
     return false
@@ -94,7 +98,7 @@ extension RadioPlayer {
   }
 
   func handleRemotePause() -> Bool {
-    guard station != nil, isPlaybackRequested else { return false }
+    guard station != nil, hasCancellablePlaybackIntent else { return false }
     pause()
     return true
   }
@@ -102,7 +106,7 @@ extension RadioPlayer {
   func handleRemoteToggle() -> Bool {
     guard station != nil else { return false }
 
-    if isPlaybackRequested {
+    if hasCancellablePlaybackIntent {
       pause()
       return true
     }
