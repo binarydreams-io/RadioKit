@@ -2,6 +2,15 @@
 
 All notable changes appear in this file.
 
+## 2.2.0 - 2026-12-05
+
+### Added
+
+- `RadioPlayer` reports when playback starts and when a station selection reaches 30 seconds of listening. Each event identifies the stream attempt.
+- A station can supply a fallback proxy stream. The player tries it after the direct streams.
+- Apps can fade the output, pause playback, and control automatic resume when a sleep timer expires.
+- Apps built with the iOS 27 SDK or later can adjust ten equalizer bands on iOS and iPadOS 27 or later. They can check whether the current output supports processing.
+
 ## 2.1.0 - 2026-11-05
 
 ### Added
