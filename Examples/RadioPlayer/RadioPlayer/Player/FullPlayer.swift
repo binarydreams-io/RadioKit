@@ -55,7 +55,7 @@ struct FullPlayer: View {
 
           Spacer(minLength: 0)
 
-          ArtworkImage(url: player.artwork?.url, cornerRadius: 16)
+          ArtworkImage(artwork: player.artwork, cornerRadius: 16)
             .frame(
               width: artworkSize(in: geometry.size),
               height: artworkSize(in: geometry.size)

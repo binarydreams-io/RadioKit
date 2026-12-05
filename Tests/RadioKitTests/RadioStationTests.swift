@@ -61,3 +61,24 @@ struct RadioStationTests {
     }
   }
 }
+
+extension RadioStationTests {
+  @Test @MainActor func candidatesInitializerUsesFirstPlaybackAttempt() throws {
+    let offline = RadioStreamCandidate(url: try #require(URL(string: "https://icecast.radiofrance.fr/offline")), rank: 0, isOffline: true)
+    let lowerPriority = RadioStreamCandidate(url: try #require(URL(string: "https://icecast.radiofrance.fr/lower")), rank: 3)
+    let best = RadioStreamCandidate(url: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac")), rank: 1)
+    let proxy = RadioStreamCandidate(url: try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip")), transport: .proxy)
+    #expect(RadioStation(id: UUID(), name: "FIP", streams: []) == nil)
+
+    for (streams, expected) in [([proxy, offline, lowerPriority, best], best), ([proxy], proxy)] {
+      let station = try #require(RadioStation(id: UUID(), name: "FIP", streams: streams))
+      let player = RadioPlayer()
+      player.station = station
+      #expect(station.streamURL == expected.url)
+      #expect(player.currentPlaybackAttempt?.candidate == expected)
+      let decoded = try JSONDecoder().decode(RadioStation.self, from: JSONEncoder().encode(station))
+      #expect(decoded == station)
+      player.station = nil
+    }
+  }
+}

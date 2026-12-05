@@ -10,7 +10,7 @@
 RadioKit is a Swift package for internet radio playback on Apple platforms.
 It uses `AVPlayer` for live streams and integrates with system media controls.
 
-Version `2.2.1` uses Swift tools 6.3 and builds with Swift 6.3 or later.
+Version `2.3.0` uses Swift tools 6.3 and builds with Swift 6.3 or later.
 CI builds and tests RadioKit with Swift 6.4.
 It supports iOS 17 or later, macOS 14 or later, and tvOS 17 or later.
 The package has no third-party package dependencies.
@@ -25,7 +25,7 @@ Add RadioKit to your package:
 ```swift
 .package(
   url: "https://github.com/binarydreams-io/RadioKit",
-  from: "2.2.1"
+  from: "2.3.0"
 )
 ```
 
@@ -48,17 +48,16 @@ func playExampleStation() {
   let primaryURL = URL(string: "https://example.com/live-aac")!
   let backupURL = URL(string: "https://example.com/live-mp3")!
 
-  let station = RadioStation(
+  guard let station = RadioStation(
     id: UUID(),
     name: "Example Radio",
     subtitle: "Live radio",
-    streamURL: primaryURL,
     artworkURL: URL(string: "https://example.com/artwork.jpg"),
     streams: [
       RadioStreamCandidate(url: primaryURL, codec: "AAC", rank: 0),
       RadioStreamCandidate(url: backupURL, codec: "MP3", rank: 1),
     ]
-  )
+  ) else { return }
 
   let player = RadioPlayer.shared
   player.station = station
@@ -67,6 +66,8 @@ func playExampleStation() {
 ```
 
 `RadioPlayer` uses Observation. Read its observable properties directly from a SwiftUI view or another Observation consumer.
+The initializer selects the first playable candidate and returns `nil` for an empty list.
+Use `player.artwork?.image` to display the image that RadioKit has already decoded.
 Call `pause()` to stop playback, or set `station` to `nil` to clear the player and system integration.
 
 ## App Setup
@@ -141,6 +142,7 @@ It bundles no station logo or audio and is not affiliated with or endorsed by Ra
 
 - Live internet radio through `AVPlayer`.
 - Ordered stream failover by availability and rank.
+- Local equalizer processing on iOS 27 or later when built with Swift 6.4 or later.
 - Observable player, song, artwork, and App Group state.
 - System Now Playing information and play, pause, and toggle commands.
 - Network-loss recovery without consuming the next stream candidate.

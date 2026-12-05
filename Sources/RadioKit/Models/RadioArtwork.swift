@@ -29,7 +29,8 @@ import MediaPlayer
   /// Whether the derived background color is dark.
   public internal(set) var isBackgroundDark: Bool?
 
-  var image: PlatformImage?
+  /// The decoded image, or nil until artwork is available.
+  public internal(set) var image: RadioArtworkImage?
 
   private static let maximumResponseSize = 8 * 1_024 * 1_024
   private static let maximumDimension = 4_096

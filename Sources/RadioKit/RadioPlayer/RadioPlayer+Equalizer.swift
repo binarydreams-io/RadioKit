@@ -4,14 +4,17 @@
   extension RadioPlayer {
     /// Whether the current output can receive locally processed audio.
     public var isEqualizerOutputSupported: Bool {
-      if #available(iOS 27, *) {
-        return !isRemoteEqualizerRoute
-      }
+      #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+          return !isRemoteEqualizerRoute
+        }
+      #endif
       return false
     }
 
     /// Applies equalizer settings. Pass nil when the host app disables access.
     public func updateEqualizer(_ settings: RadioEqualizerConfiguration?) {
+      #if compiler(>=6.4)
       guard #available(iOS 27, *) else { return }
       guard equalizerConfiguration != settings else { return }
       equalizerConfiguration = settings
@@ -26,6 +29,7 @@
       } else if let playerItem {
         attachEqualizer(to: playerItem)
       }
+      #endif
     }
 
     func attachEqualizer(to item: AVPlayerItem) {
@@ -77,9 +81,11 @@
       equalizerMonitor?.cancel()
       equalizerMonitor = nil
       equalizerTap = nil
-      if #available(iOS 27, *) {
-        equalizerAvailability = .noStream
-      }
+      #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+          equalizerAvailability = .noStream
+        }
+      #endif
     }
 
     private var isRemoteEqualizerRoute: Bool {

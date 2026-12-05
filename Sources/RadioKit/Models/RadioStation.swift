@@ -57,6 +57,26 @@ public struct RadioStation: Codable, Equatable, Sendable {
     self.artworkURL = artworkURL
     self.streams = streams.isEmpty ? [RadioStreamCandidate(url: streamURL)] : streams
   }
+
+  /// Creates a station and selects its URL in playback order.
+  /// Returns nil when there are no candidates.
+  public init?(
+    id: UUID,
+    name: String,
+    subtitle: String? = nil,
+    artworkURL: URL? = nil,
+    streams: [RadioStreamCandidate]
+  ) {
+    guard let first = StreamChain(streams).current else { return nil }
+    self.init(
+      id: id,
+      name: name,
+      subtitle: subtitle,
+      streamURL: first.url,
+      artworkURL: artworkURL,
+      streams: streams
+    )
+  }
 }
 
 // MARK: - Encoding

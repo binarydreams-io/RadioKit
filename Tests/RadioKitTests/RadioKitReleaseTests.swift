@@ -4,6 +4,6 @@ import RadioKit
 
 struct RadioKitReleaseTests {
   @Test func versionMatchesRelease() {
-    #expect(RadioKitRelease.version == "2.2.1")
+    #expect(RadioKitRelease.version == "2.3.0")
   }
 }

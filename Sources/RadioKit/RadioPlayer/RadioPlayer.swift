@@ -129,9 +129,11 @@ import Observation
   #if os(iOS)
     /// Whether the current stream can apply equalization on this audio route.
     public internal(set) var equalizerAvailability: RadioEqualizerAvailability = {
-      if #available(iOS 27, *) {
-        return .noStream
-      }
+      #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+          return .noStream
+        }
+      #endif
       return .unsupportedSystem
     }()
 

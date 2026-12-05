@@ -1,4 +1,5 @@
 import Foundation
+import MediaPlayer
 import Testing
 #if os(iOS) || os(tvOS)
   import AVFoundation
@@ -266,3 +267,47 @@ struct RadioPlayerTests {
     #expect(player.proxyProbe == nil)
   }
 }
+
+extension RadioPlayerTests {
+  @Test @MainActor func restoringStationMetadataDoesNotPauseSystemPlayback() throws {
+    let nowPlaying = NowPlaying()
+    let station = RadioStation(id: UUID(), name: "FIP", streamURL: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac")))
+    defer { nowPlaying.clear() }
+    nowPlaying.setRadioStation(station)
+    nowPlaying.setPlaybackState(isPlaying: true)
+    nowPlaying.setSong(artist: "Artist", title: "Title")
+    nowPlaying.setRadioStation(station)
+    #expect(MPNowPlayingInfoCenter.default().playbackState == .playing)
+  }
+
+  @Test @MainActor func pauseAndResumeFactsFollowActualListening() throws {
+    let player = RadioPlayer()
+    let url = try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac"))
+    player.station = RadioStation(id: UUID(), name: "FIP", streamURL: url)
+    defer { player.station = nil }
+    let attempt = try #require(player.currentPlaybackAttempt)
+    var facts = [RadioPlayer.PlaybackFact]()
+    player.playbackFactHandler = { facts.append($0) }
+    player.isPlaybackRequested = true
+    player.beginListening()
+    player.pause()
+    #expect(facts == [.started(attempt), .paused(.user, attempt)])
+    player.systemIntegrationIsActive = true
+    #expect(player.startPlayback())
+    #expect(facts == [.started(attempt), .paused(.user, attempt)])
+    player.beginListening()
+    #expect(facts == [.started(attempt), .paused(.user, attempt), .resumed(attempt)])
+  }
+}
+
+#if os(iOS) && !compiler(>=6.4)
+  extension RadioPlayerTests {
+    @Test @MainActor func equalizerIsUnsupportedWhenTapCannotCompile() {
+      let player = RadioPlayer()
+      #expect(!player.isEqualizerOutputSupported)
+      #expect(player.equalizerAvailability == .unsupportedSystem)
+      player.updateEqualizer(.init())
+      #expect(player.equalizerAvailability == .unsupportedSystem)
+    }
+  }
+#endif

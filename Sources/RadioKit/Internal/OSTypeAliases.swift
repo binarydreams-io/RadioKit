@@ -8,11 +8,15 @@
 #if canImport(UIKit)
   import UIKit
 
-  typealias PlatformImage = UIImage
+  /// The platform image type used for decoded artwork.
+  public typealias RadioArtworkImage = UIImage
+  typealias PlatformImage = RadioArtworkImage
   typealias PlatformColor = UIColor
 #elseif canImport(Cocoa)
   import Cocoa
 
-  typealias PlatformImage = NSImage
+  /// The platform image type used for decoded artwork.
+  public typealias RadioArtworkImage = NSImage
+  typealias PlatformImage = RadioArtworkImage
   typealias PlatformColor = NSColor
 #endif

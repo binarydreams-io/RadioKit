@@ -19,6 +19,7 @@ extension RadioPlayer {
     let nowPlaying = NowPlaying()
     self.nowPlaying = nowPlaying
     nowPlaying.setRadioStation(station)
+    nowPlaying.setPlaybackState(isPlaying: playback == .playing)
     nowPlaying.setArtwork(artwork?.image?.mediaItemArtwork)
 
     commandCenter = CommandCenter(

@@ -31,7 +31,6 @@ final class NowPlaying {
     }
 
     infoCenter.nowPlayingInfo = nowPlayingInfo
-    infoCenter.playbackState = .paused
   }
 
   func setSong(artist: String, title: String) {

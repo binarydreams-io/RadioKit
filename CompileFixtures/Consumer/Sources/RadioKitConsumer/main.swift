@@ -14,5 +14,20 @@ let station = RadioStation(
   streams: [stream]
 )
 
+_ = RadioStation(id: UUID(), name: "Fixture Radio", streams: [stream])
+
 print("RadioKit consumer: \(station.name) uses \(station.streams.count) stream")
 print(RadioKitRelease.version)
+
+@MainActor func consumePlayerAPI(_ player: RadioPlayer) {
+  let _: RadioArtworkImage? = player.artwork?.image
+  #if os(iOS)
+    let _: Bool = player.isEqualizerOutputSupported
+  #endif
+  player.playbackFactHandler = { fact in
+    switch fact {
+    case .paused(.user, _), .resumed: break
+    default: break
+    }
+  }
+}

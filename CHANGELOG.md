@@ -2,6 +2,18 @@
 
 All notable changes appear in this file.
 
+## 2.3.0 - 2026-12-05
+
+### Added
+
+- Apps can display the decoded `RadioArtwork.image`. The sample player uses it for the artwork and its background colors.
+- A new `RadioStation` initializer accepts a list of streams and saves the URL of the first playable candidate in the engine’s order.
+
+### Fixed
+
+- Restoring the station title after a metadata update preserves the system Now Playing state.
+- Equalizer support on iOS now reflects both the compiled audio tap and the current output route.
+
 ## 2.2.1 - 2026-12-05
 
 ### Fixed
