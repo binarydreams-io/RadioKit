@@ -13,8 +13,18 @@ extension RadioPlayer {
 
   /// Pauses playback of the selected station.
   public func pause() {
-    shouldResumeAfterNetworkRecovery = false
+    pause(reason: .user)
+  }
+
+  /// Pauses playback and reports the reason to the application.
+  public func pause(reason: PlaybackPauseReason) {
+    let attempt = currentPlaybackAttempt
+    let shouldReport = reason == .application || (attempt != nil && isPlaybackRequested && listening.hasStarted)
+    wasPlaybackActiveBeforeInterruption = false
     pause(keepingStatus: nil, preservingRecoveryIntent: false)
+    if shouldReport {
+      playbackFactHandler?(.paused(reason, attempt))
+    }
   }
 
   /// Toggles the active playback intent.
@@ -32,22 +42,35 @@ extension RadioPlayer {
 
 extension RadioPlayer {
   @discardableResult
-  func startPlayback() -> Bool {
-    guard station != nil else { return false }
+  func startPlayback(continuation: PlaybackContinuation = .userRequest) -> Bool {
+    guard station != nil, allowsPlaybackContinuation(continuation) else { return false }
     guard isPlaybackRequested == false else { return true }
 
     if chain?.isExhausted == true {
       chain?.reset()
+      didReportProxyFallback = false
     }
 
-    guard chain?.current != nil else { return false }
-    guard activateSystemIntegration() else { return false }
-    guard configurePlayer() else { return false }
+    guard chain?.current != nil, activateSystemIntegration() else { return false }
 
+    if continuation == .userRequest, listening.hasStarted, status != .streamFailed, status != .networkLost {
+      resumeFactPending = true
+    }
     isPlaybackRequested = true
-    setupObservers()
-    player.play()
+    if network == .unsatisfied {
+      handleNetworkUpdate(isSatisfied: false)
+      return false
+    }
+    prepareCurrentCandidate()
     return true
+  }
+
+  func allowsPlaybackContinuation(_ continuation: PlaybackContinuation = .automatic) -> Bool {
+    guard playbackContinuationHandler?(continuation) == false else { return true }
+    if isPlaybackRequested || shouldResumeAfterNetworkRecovery {
+      pause(keepingStatus: nil, preservingRecoveryIntent: false)
+    }
+    return false
   }
 
   func pause(
@@ -57,6 +80,7 @@ extension RadioPlayer {
     isPlaybackRequested = false
     if preservingRecoveryIntent == false {
       shouldResumeAfterNetworkRecovery = false
+      resumeFactPending = false
     }
 
     player.pause()

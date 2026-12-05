@@ -26,6 +26,17 @@ struct RadioStationTests {
     #expect(station.subtitle == nil)
     #expect(station.artworkURL == nil)
     #expect(station.streams == [RadioStreamCandidate(url: station.streamURL)])
+    #expect(station.streams.first?.transport == .direct)
+  }
+
+  @Test func decodesExistingStreamCandidatesWithoutTransport() throws {
+    let data = Data(
+      #"{"url":"https://icecast.radiofrance.fr/fip-hifi.aac","rank":0,"isOffline":false}"#.utf8
+    )
+
+    let candidate = try JSONDecoder().decode(RadioStreamCandidate.self, from: data)
+
+    #expect(candidate.transport == .direct)
   }
 
   @Test func decodingRejectsMalformedOptionalField() {

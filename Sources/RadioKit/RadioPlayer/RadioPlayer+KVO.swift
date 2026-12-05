@@ -15,13 +15,13 @@ extension RadioPlayer {
     waitingReason: String?,
     generation: UInt64
   ) {
-    guard generation == itemGeneration else { return }
-    guard let timeControlStatus = AVPlayer.TimeControlStatus(rawValue: rawValue) else {
-      return
-    }
+    guard generation == itemGeneration,
+          let timeControlStatus = AVPlayer.TimeControlStatus(rawValue: rawValue) else { return }
+    guard !wasPlaybackActiveBeforeInterruption || timeControlStatus == .paused else { return }
 
     switch timeControlStatus {
     case .waitingToPlayAtSpecifiedRate:
+      stopListening()
       if let waitingReason {
         Log.debug("Player is waiting to play: \(waitingReason)")
       }
@@ -32,14 +32,19 @@ extension RadioPlayer {
       } else {
         status = .buffering
         playback = .playing
+        scheduleBufferingTimeout()
       }
 
     case .playing:
+      guard allowsPlaybackContinuation() else { return }
+      cancelBufferingTimeout()
       status = .playbackLikelyToKeepUp
       playback = .playing
+      beginListening()
 
     case .paused:
       playback = .paused
+      stopListening()
 
     @unknown default:
       break
@@ -47,12 +52,13 @@ extension RadioPlayer {
   }
 
   fileprivate func handlePlayerStatusUpdate(rawValue: Int, generation: UInt64) {
-    guard generation == itemGeneration else { return }
-    guard let itemStatus = AVPlayerItem.Status(rawValue: rawValue) else { return }
+    guard generation == itemGeneration, let itemStatus = AVPlayerItem.Status(rawValue: rawValue) else { return }
 
     switch itemStatus {
     case .readyToPlay:
-      status = .readyToPlay
+      if !isActuallyPlaying {
+        status = .readyToPlay
+      }
     case .failed:
       advanceAfterStreamFailure()
     case .unknown:
@@ -66,30 +72,50 @@ extension RadioPlayer {
 // MARK: - Stream Fallback
 
 extension RadioPlayer {
+  static let bufferingTimeout: Duration = .seconds(15)
+
+  func scheduleBufferingTimeout(until deadline: ContinuousClock.Instant? = nil) {
+    guard bufferingTask == nil, !wasPlaybackActiveBeforeInterruption else { return }
+    let deadline = deadline ?? .now + Self.bufferingTimeout
+    let generation = itemGeneration
+    bufferingTask = Task { @MainActor [weak self] in
+      guard await (try? Task.sleep(until: deadline, clock: .continuous)) != nil,
+            let self, !Task.isCancelled, itemGeneration == generation else { return }
+      bufferingTask = nil
+      if player.timeControlStatus != .playing {
+        advanceAfterStreamFailure()
+      }
+    }
+  }
+
+  func cancelBufferingTimeout() {
+    bufferingTask?.cancel()
+    bufferingTask = nil
+  }
+
   func advanceAfterStreamFailure() {
+    guard !wasPlaybackActiveBeforeInterruption, isPlaybackRequested, allowsPlaybackContinuation() else { return }
     if network == .unsatisfied {
       shouldResumeAfterNetworkRecovery = isPlaybackRequested
       pause(keepingStatus: .networkLost, preservingRecoveryIntent: true)
       return
     }
 
-    if let failed = chain?.current {
-      eventHandler?(.streamFailed(failed))
-    }
+    guard let failed = currentPlaybackAttempt else { return }
+    let generation = itemGeneration
+    stopListening()
+    eventHandler?(.streamFailed(failed.candidate))
+    playbackFactHandler?(.streamFailed(failed))
+    guard itemGeneration == generation, isPlaybackRequested, !wasPlaybackActiveBeforeInterruption else { return }
 
     guard chain?.advance() != nil else {
-      eventHandler?(.stationExhausted(streamsTried: chain?.triedCount ?? 0))
       pause(keepingStatus: .streamFailed, preservingRecoveryIntent: false)
+      eventHandler?(.stationExhausted(streamsTried: failed.number))
+      playbackFactHandler?(.stationExhausted(failed, streamsTried: failed.number))
       return
     }
 
-    resetObservers()
-    guard configurePlayer() else {
-      pause(keepingStatus: .streamFailed, preservingRecoveryIntent: false)
-      return
-    }
-    setupObservers()
-    player.play()
+    prepareCurrentCandidate()
   }
 }
 
@@ -127,6 +153,7 @@ extension RadioPlayer {
   }
 
   func resetObservers() {
+    cancelBufferingTimeout()
     timeControlStatusObserver?.invalidate()
     timeControlStatusObserver = nil
     statusObserver?.invalidate()

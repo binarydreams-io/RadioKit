@@ -44,8 +44,21 @@ import Observation
       }
 
       guard normalized != oldValue else { return }
-      player.volume = normalized
+      player.volume = normalized * transientOutputGain
       UserDefaults.standard.set(normalized, forKey: Self.volumeDefaultsKey)
+    }
+  }
+
+  /// A multiplier in `0...1` applied to playback volume for this process.
+  public var transientOutputGain: Float = 1 {
+    didSet {
+      let normalized = Self.normalizedVolume(transientOutputGain)
+      if transientOutputGain != normalized {
+        transientOutputGain = normalized
+      }
+
+      guard normalized != oldValue else { return }
+      player.volume = volume * normalized
     }
   }
 
@@ -62,6 +75,10 @@ import Observation
     }
 
     didSet {
+      playbackSelectionID = station.map { _ in UUID() }
+      listening.resetSelection()
+      resumeFactPending = false
+      didReportProxyFallback = false
       guard let station else {
         artwork = nil
         status = .noStation
@@ -82,6 +99,32 @@ import Observation
   /// Receives stream-failure events for optional host-app reporting.
   @ObservationIgnored
   public var eventHandler: ((_ event: PlaybackEvent) -> Void)?
+
+  /// Receives playback facts with the current station and stream attempt.
+  @ObservationIgnored
+  public var playbackFactHandler: ((PlaybackFact) -> Void)?
+
+  /// Identifies the current selection across retries and stream changes.
+  public private(set) var playbackSelectionID: UUID?
+
+  /// Whether the current stream is playing audio.
+  public var isActuallyPlaying: Bool {
+    listening.isActive
+  }
+
+  /// Active listening time since this player was created.
+  public var totalListeningTime: Duration {
+    listening.totalTime(at: .now)
+  }
+
+  /// Whether the player has an active playback request.
+  public var hasPlaybackIntent: Bool {
+    isPlaybackRequested
+  }
+
+  /// Return `false` before playback starts or continues to cancel that request.
+  @ObservationIgnored
+  public var playbackContinuationHandler: ((PlaybackContinuation) -> Bool)?
 
   @ObservationIgnored
   var chain: StreamChain?
@@ -161,7 +204,7 @@ import Observation
     return normalizedVolume(defaults.float(forKey: volumeDefaultsKey))
   }
 
-  override private init() {
+  override init() {
     super.init()
     player.volume = volume
   }
@@ -176,6 +219,13 @@ import Observation
   var isPlaybackRequested = false
   var shouldResumeAfterNetworkRecovery = false
   var systemIntegrationIsActive = false
+  var listening = PlaybackListening()
+  var resumeFactPending = false
+  var didReportProxyFallback = false
+
+  @ObservationIgnored var listeningTask: Task<Void, Never>?
+  @ObservationIgnored var proxyProbe: Task<Void, Never>?
+  @ObservationIgnored var bufferingTask: Task<Void, Never>?
 
   #if os(iOS) || os(tvOS)
     var interruptionObserver: NSObjectProtocol?

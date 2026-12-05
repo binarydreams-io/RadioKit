@@ -3,8 +3,8 @@
 - RadioKit supports iOS 17 or later and macOS 14 or later. It does not support Linux, Windows, or non-Apple runtimes.
 - Live streams depend on remote endpoints, network paths, DNS, TLS, and server behavior that RadioKit does not control.
 - `AVPlayer` determines supported codecs, containers, redirects, buffering, and transport behavior. A candidate's `codec` value is informational.
-- Failover starts when `AVPlayer` marks an item as failed. A stalled endpoint can remain in a buffering state.
-- The `isOffline` value is a catalog hint. RadioKit does not probe candidate availability before playback.
+- Failover starts when `AVPlayer` reports a failure or a stream buffers for 15 seconds without playing.
+- The `isOffline` value is a catalog hint. Direct streams go straight to `AVPlayer`. For a proxy, RadioKit first sends an HTTP GET to identify HLS.
 - App Transport Security applies to stream and artwork URLs. The host app owns any exceptions.
 - Timed song metadata must contain `Artist - Title`. RadioKit preserves later separators in the title.
 - Apple Music enrichment uses the first catalog result. The result can be absent or incorrect.

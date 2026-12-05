@@ -92,13 +92,57 @@ extension RadioPlayer {
     #endif
   }
 
-  func configurePlayer() -> Bool {
-    guard let streamURL = chain?.current?.url else { return false }
-
+  func prepareCurrentCandidate() {
+    guard let attempt = currentPlaybackAttempt else { return }
+    resetObservers()
     itemGeneration &+= 1
+    player.pause()
+    let bufferingDeadline = ContinuousClock.now + Self.bufferingTimeout
+
+    let candidate = attempt.candidate
+    guard candidate.transport == .proxy else {
+      configurePlayer(url: candidate.url, bufferingDeadline: bufferingDeadline)
+      return
+    }
+
+    metadataDelegate?.cancel()
+    metadataDelegate = nil
+    playerItem = nil
+    player.replaceCurrentItem(with: nil)
+    status = .buffering
+    playback = .playing
+
+    let generation = itemGeneration
+    proxyProbe = Task { @MainActor [weak self] in
+      do {
+        let mimeType = try await ProxyContentType.resolve(at: candidate.url)
+        guard let self, !Task.isCancelled, itemGeneration == generation else { return }
+        proxyProbe = nil
+        guard isPlaybackRequested, allowsPlaybackContinuation() else { return }
+        configurePlayer(url: candidate.url, mimeType: mimeType, bufferingDeadline: bufferingDeadline)
+      } catch {
+        guard let self, !Task.isCancelled, itemGeneration == generation else { return }
+        proxyProbe = nil
+        advanceAfterStreamFailure()
+      }
+    }
+
+    if !didReportProxyFallback {
+      didReportProxyFallback = true
+      playbackFactHandler?(.proxyFallback(attempt))
+    }
+  }
+
+  func configurePlayer(url: URL, mimeType: String? = nil, bufferingDeadline: ContinuousClock.Instant) {
     metadataDelegate?.cancel()
 
-    let item = AVPlayerItem(url: streamURL)
+    let item: AVPlayerItem
+    if let mimeType {
+      let asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: mimeType])
+      item = AVPlayerItem(asset: asset)
+    } else {
+      item = AVPlayerItem(url: url)
+    }
     let metadataOutput = AVPlayerItemMetadataOutput(identifiers: nil)
     let generation = itemGeneration
     let metadataDelegate = MetadataOutputDelegate { [weak self] rawMetadata in
@@ -112,12 +156,16 @@ extension RadioPlayer {
     self.metadataDelegate = metadataDelegate
     playerItem = item
     player.replaceCurrentItem(with: item)
-    return true
+    setupObservers()
+    scheduleBufferingTimeout(until: bufferingDeadline)
+    player.play()
   }
 
   func tearDownPlayer() {
     itemGeneration &+= 1
     isPlaybackRequested = false
+    proxyProbe?.cancel()
+    proxyProbe = nil
     metadataDelegate?.cancel()
     metadataDelegate = nil
     playerItem = nil
@@ -125,6 +173,7 @@ extension RadioPlayer {
     rawMetadata = nil
     playback = .paused
     player.replaceCurrentItem(with: nil)
+    stopListening()
   }
 }
 
@@ -153,8 +202,10 @@ extension RadioPlayer {
         return
       }
 
+      guard !wasPlaybackActiveBeforeInterruption else { return }
+
       shouldResumeAfterNetworkRecovery = false
-      play()
+      startPlayback(continuation: .automatic)
       return
     }
 
@@ -195,19 +246,44 @@ extension RadioPlayer {
 
       switch type {
       case .began:
-        wasPlaybackActiveBeforeInterruption = isPlaybackRequested
+        wasPlaybackActiveBeforeInterruption =
+          wasPlaybackActiveBeforeInterruption || isPlaybackRequested || shouldResumeAfterNetworkRecovery
+        cancelBufferingTimeout()
+        if let proxyProbe {
+          itemGeneration &+= 1
+          proxyProbe.cancel()
+          self.proxyProbe = nil
+        }
         Log.debug("Audio-session interruption began")
 
       case .ended:
+        guard wasPlaybackActiveBeforeInterruption else { return }
         let options = optionsValue.map(AVAudioSession.InterruptionOptions.init(rawValue:))
         let shouldResume =
-          wasPlaybackActiveBeforeInterruption
-          && isPlaybackRequested
+          (isPlaybackRequested || shouldResumeAfterNetworkRecovery)
           && options?.contains(.shouldResume) == true
         wasPlaybackActiveBeforeInterruption = false
 
-        if shouldResume, activateAudioSession() {
-          player.play()
+        if shouldResumeAfterNetworkRecovery {
+          if !shouldResume || !allowsPlaybackContinuation() || !activateAudioSession() {
+            pause(keepingStatus: nil, preservingRecoveryIntent: false)
+          } else if network == .satisfied {
+            handleNetworkUpdate(isSatisfied: true)
+          }
+          return
+        }
+
+        if shouldResume, allowsPlaybackContinuation(), activateAudioSession() {
+          if playerItem?.status == .failed {
+            advanceAfterStreamFailure()
+          } else if playerItem != nil {
+            scheduleBufferingTimeout()
+            player.play()
+          } else {
+            prepareCurrentCandidate()
+          }
+        } else if isPlaybackRequested {
+          pause(keepingStatus: nil, preservingRecoveryIntent: false)
         }
 
       @unknown default:

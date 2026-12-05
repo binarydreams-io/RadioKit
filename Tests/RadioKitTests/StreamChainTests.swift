@@ -55,4 +55,23 @@ struct StreamChainTests {
     #expect(chain.current == first)
     #expect(chain.triedCount == 1)
   }
+
+  @Test func triesOneProxyAfterOfflineDirectStreams() throws {
+    let direct = RadioStreamCandidate(
+      url: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac")),
+      rank: 5,
+      isOffline: true
+    )
+    let proxy = RadioStreamCandidate(
+      url: try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip")),
+      transport: .proxy
+    )
+    var chain = StreamChain([proxy, direct, proxy])
+
+    #expect(chain.current == direct)
+    #expect(chain.advance() == proxy)
+    #expect(chain.advance() == nil)
+    #expect(chain.triedCount == 2)
+    #expect(StreamChain([proxy]).current == proxy)
+  }
 }

@@ -156,8 +156,8 @@ RadioKit publishes one library product and one Swift module.
 `RadioPlayer.shared` owns playback, stream selection, network monitoring, and system media integration on the main actor.
 
 Setting a station builds an internal stream chain.
-The chain sorts online candidates before offline candidates, then sorts each group by ascending rank.
-When `AVPlayer` marks an item as failed, the player reports the failure and advances once.
+The chain sorts direct candidates by availability and rank. The first proxy candidate follows all direct candidates.
+The player advances when a stream fails or buffers for 15 seconds without playing.
 
 System media integration activates lazily on the first playback request.
 It remains active while a station is selected and clears when the station becomes `nil`.

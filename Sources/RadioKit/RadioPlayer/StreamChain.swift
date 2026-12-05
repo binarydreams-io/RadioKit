@@ -12,16 +12,15 @@ import Foundation
 /// The player advances the cursor on every playback failure until a stream
 /// plays or the chain runs out. A successful start does not rewind the cursor.
 ///
-/// Candidates sort by `isOffline` first and by `rank` second. A stream the
-/// catalog last saw offline therefore goes last but stays reachable: a filter
-/// would make a station unplayable whenever every flag is stale.
+/// Direct candidates sort by `isOffline` first and by `rank` second.
+/// Offline direct streams stay reachable. The first proxy follows all direct streams.
 struct StreamChain {
   private let candidates: [RadioStreamCandidate]
   private var cursor = 0
 
   /// Creates a chain over the candidates, in playing order.
   init(_ candidates: [RadioStreamCandidate]) {
-    self.candidates = candidates.enumerated().sorted { left, right in
+    var ordered = candidates.enumerated().filter { $0.element.transport == .direct }.sorted { left, right in
       let leftCandidate = left.element
       let rightCandidate = right.element
 
@@ -35,6 +34,10 @@ struct StreamChain {
 
       return left.offset < right.offset
     }.map(\.element)
+    if let proxy = candidates.first(where: { $0.transport == .proxy }) {
+      ordered.append(proxy)
+    }
+    self.candidates = ordered
   }
 
   /// The candidate at the cursor, or `nil` once the chain runs out.

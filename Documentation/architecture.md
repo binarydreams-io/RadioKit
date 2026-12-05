@@ -6,10 +6,10 @@ Subsystem directories define implementation boundaries without creating more pac
 ## Playback Pipeline
 
 1. The host app assigns a `RadioStation` to `RadioPlayer.shared`.
-2. The player sorts stream candidates by availability, rank, and original order.
+2. The player sorts direct streams by availability, rank, and original order, then appends the first proxy candidate.
 3. A playback request creates an `AVPlayerItem` for the current candidate.
 4. `AVPlayer` status observations update the public player state.
-5. A failed item produces a `PlaybackEvent` and advances the stream chain.
+5. A failed item or a 15-second buffering timeout produces a `PlaybackEvent` and advances the stream chain.
 6. Exhausting the chain changes the player status to `streamFailed`.
 
 A network loss pauses the current attempt without advancing the chain.
