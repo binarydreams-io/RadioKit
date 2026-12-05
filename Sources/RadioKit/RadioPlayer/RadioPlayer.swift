@@ -126,6 +126,20 @@ import Observation
   @ObservationIgnored
   public var playbackContinuationHandler: ((PlaybackContinuation) -> Bool)?
 
+  #if os(iOS)
+    /// Whether the current stream can apply equalization on this audio route.
+    public internal(set) var equalizerAvailability: RadioEqualizerAvailability = {
+      if #available(iOS 27, *) {
+        return .noStream
+      }
+      return .unsupportedSystem
+    }()
+
+    @ObservationIgnored var equalizerConfiguration: RadioEqualizerConfiguration?
+    @ObservationIgnored var equalizerTap: RadioEqualizerTap?
+    @ObservationIgnored var equalizerMonitor: Task<Void, Never>?
+  #endif
+
   @ObservationIgnored
   var chain: StreamChain?
 

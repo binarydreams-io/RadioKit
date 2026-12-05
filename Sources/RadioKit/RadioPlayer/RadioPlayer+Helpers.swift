@@ -108,6 +108,9 @@ extension RadioPlayer {
     metadataDelegate?.cancel()
     metadataDelegate = nil
     playerItem = nil
+    #if os(iOS)
+      detachEqualizer()
+    #endif
     player.replaceCurrentItem(with: nil)
     status = .buffering
     playback = .playing
@@ -155,6 +158,9 @@ extension RadioPlayer {
 
     self.metadataDelegate = metadataDelegate
     playerItem = item
+    #if os(iOS)
+      attachEqualizer(to: item)
+    #endif
     player.replaceCurrentItem(with: item)
     setupObservers()
     scheduleBufferingTimeout(until: bufferingDeadline)
@@ -169,6 +175,9 @@ extension RadioPlayer {
     metadataDelegate?.cancel()
     metadataDelegate = nil
     playerItem = nil
+    #if os(iOS)
+      detachEqualizer()
+    #endif
     song = nil
     rawMetadata = nil
     playback = .paused
