@@ -80,6 +80,7 @@ import Observation
       resumeFactPending = false
       didReportProxyFallback = false
       guard let station else {
+        stationArtwork = nil
         artwork = nil
         status = .noStation
         chain = nil
@@ -87,7 +88,8 @@ import Observation
         return
       }
 
-      artwork = makeArtwork(for: station)
+      stationArtwork = makeArtwork(for: station)
+      artwork = stationArtwork
       status = .idle
       chain = StreamChain(station.streams)
       nowPlaying?.setRadioStation(station)
@@ -148,6 +150,9 @@ import Observation
   /// The App Group synchronizer that receives station and playback changes.
   public var groupSynchronizer: RadioGroupSynchronizer? {
     didSet {
+      if let station {
+        groupSynchronizer?.setLastStation(station)
+      }
       groupSynchronizer?.setPlaying(playback == .playing)
     }
   }
@@ -168,7 +173,7 @@ import Observation
             isPlaybackRequested
           else { return }
 
-          artwork = newMetadata.artwork ?? station.flatMap(makeArtwork(for:))
+          artwork = newMetadata.artwork ?? stationArtwork
         }
       }
     }
@@ -179,9 +184,9 @@ import Observation
       if let song {
         nowPlaying?.setSong(artist: song.artist, title: song.title)
       } else {
-        artwork = station.flatMap(makeArtwork(for:))
         nowPlaying?.setRadioStation(station)
       }
+      artwork = song?.artwork ?? stationArtwork
     }
   }
 
@@ -189,7 +194,7 @@ import Observation
   public internal(set) var artwork: RadioArtwork? {
     didSet {
       nowPlaying?.setArtwork(artwork?.image?.mediaItemArtwork)
-      guard let newArtwork = artwork else { return }
+      guard let newArtwork = artwork, newArtwork !== oldValue else { return }
 
       _ = withObservationTracking {
         newArtwork.image
@@ -244,6 +249,7 @@ import Observation
   var didReportProxyFallback = false
 
   @ObservationIgnored var listeningTask: Task<Void, Never>?
+  @ObservationIgnored private var stationArtwork: RadioArtwork?
   @ObservationIgnored var proxyProbe: Task<Void, Never>?
   @ObservationIgnored var bufferingTask: Task<Void, Never>?
 

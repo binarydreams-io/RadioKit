@@ -262,6 +262,9 @@ struct RadioPlayerTests {
     #expect(fallbackAttempt.candidate == proxy)
     #expect(fallbackAttempt.number == 2)
     #expect(facts.prefix(2) == [.streamFailed(initialAttempt), .proxyFallback(fallbackAttempt)])
+    player.proxyProbe?.cancel()
+    player.prepareCurrentCandidate()
+    #expect(facts == [.streamFailed(initialAttempt), .proxyFallback(fallbackAttempt)])
     #expect(player.bufferingTask == nil)
     player.pause()
     #expect(player.proxyProbe == nil)
@@ -269,6 +272,44 @@ struct RadioPlayerTests {
 }
 
 extension RadioPlayerTests {
+  @Test @MainActor func songChangesRestoreCachedStationArtwork() throws {
+    let player = RadioPlayer()
+    let streamURL = try #require(URL(string: "https://example.com/stream"))
+    let artworkURL = URL(fileURLWithPath: "/station.jpg")
+    player.station = RadioStation(id: UUID(), name: "Station", streamURL: streamURL, artworkURL: artworkURL)
+    let stationArtwork = try #require(player.artwork)
+    let first = try RadioSong(rawMetadata: "Artist - First")
+    first.cancelMetadataTask()
+    let songArtwork = RadioArtwork(url: URL(fileURLWithPath: "/song.jpg"))
+    first.artwork = songArtwork
+    player.song = first
+    #expect(player.artwork === songArtwork)
+    let second = try RadioSong(rawMetadata: "Artist - Second")
+    second.cancelMetadataTask()
+    player.song = second
+    #expect(player.artwork === stationArtwork)
+    player.song = nil
+    #expect(player.artwork === stationArtwork)
+    player.station = nil
+    #expect(player.artwork == nil)
+  }
+
+  @Test @MainActor func firstProxyAttemptIsNotFallback() throws {
+    let player = RadioPlayer()
+    let url = try #require(URL(string: "https://example.com/proxy"))
+    let proxy = RadioStreamCandidate(url: url, transport: .proxy)
+    player.station = RadioStation(id: UUID(), name: "Station", streamURL: url, streams: [proxy])
+    defer { player.station = nil }
+    var facts = [RadioPlayer.PlaybackFact]()
+    player.playbackFactHandler = { facts.append($0) }
+    player.isPlaybackRequested = true
+    player.prepareCurrentCandidate()
+    #expect(facts.isEmpty)
+    player.proxyProbe?.cancel()
+    player.prepareCurrentCandidate()
+    #expect(facts.isEmpty)
+  }
+
   @Test @MainActor func restoringStationMetadataDoesNotPauseSystemPlayback() throws {
     let nowPlaying = NowPlaying()
     let station = RadioStation(id: UUID(), name: "FIP", streamURL: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac")))

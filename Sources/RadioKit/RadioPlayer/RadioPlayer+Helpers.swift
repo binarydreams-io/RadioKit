@@ -131,7 +131,7 @@ extension RadioPlayer {
       }
     }
 
-    if !didReportProxyFallback {
+    if attempt.number > 1, !didReportProxyFallback {
       didReportProxyFallback = true
       playbackFactHandler?(.proxyFallback(attempt))
     }

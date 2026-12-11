@@ -2,6 +2,12 @@
 
 All notable changes appear in this file.
 
+## 2.3.1 - 2026-12-11
+
+- Save the selected station when an App Group synchronizer attaches to the player.
+- Restore cached station artwork when song artwork is unavailable.
+- Report proxy fallback only after an earlier stream attempt.
+
 ## 2.3.0 - 2026-12-05
 
 ### Added

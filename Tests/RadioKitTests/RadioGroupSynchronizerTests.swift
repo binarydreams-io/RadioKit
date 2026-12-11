@@ -62,6 +62,20 @@ struct RadioGroupSynchronizerTests {
   }
 
   @MainActor
+  @Test func attachingPlayerSavesSelectedStation() throws {
+    let suiteName = "RadioGroupSynchronizerTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let synchronizer = RadioGroupSynchronizer(defaults: defaults) {}
+    let player = RadioPlayer()
+    let station = RadioStation(id: UUID(), name: "Station", streamURL: try #require(URL(string: "https://example.com/stream")))
+    player.station = station
+    player.groupSynchronizer = synchronizer
+    #expect(synchronizer.lastStation == station)
+    #expect(RadioGroupSynchronizer(defaults: defaults) {}.lastStation == station)
+  }
+
+  @MainActor
   @Test func attachingPausedPlayerClearsStalePlayingFlagAndPreservesStation() throws {
     let suiteName = "RadioGroupSynchronizerTests-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suiteName))
