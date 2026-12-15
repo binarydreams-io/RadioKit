@@ -6,50 +6,60 @@
 //
 
 @preconcurrency import AVFoundation
-import os
 
-final class MetadataOutputDelegate: NSObject,
-  AVPlayerItemMetadataOutputPushDelegate,
-  Sendable
-{
-  private let metadataTask = OSAllocatedUnfairLock<Task<Void, Never>?>(
-    initialState: nil
-  )
-  private let handler: @Sendable (String?) -> Void
+/// The metadata output delivers all callbacks on the main queue.
+@MainActor
+final class MetadataOutputDelegate: NSObject, @preconcurrency AVPlayerItemMetadataOutputPushDelegate {
+  private var metadataTask: Task<Void, Never>?
+  private let handler: @MainActor @Sendable (String?) -> Void
 
-  init(handler: @escaping @Sendable (String?) -> Void) {
+  init(handler: @escaping @MainActor @Sendable (String?) -> Void) {
     self.handler = handler
   }
 
-  nonisolated func metadataOutput(
+  func metadataOutput(
     _ output: AVPlayerItemMetadataOutput,
     didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup],
     from track: AVPlayerItemTrack?
   ) {
-    let metadata = groups.first?.items.first?.copy() as? AVMetadataItem
-    guard let metadata else {
-      cancel()
-      handler(nil)
-      return
+    let items = groups.sorted { $0.timeRange.start > $1.timeRange.start }.map { group in
+      group.items.compactMap { $0.copy() as? AVMetadataItem }
     }
-
-    let task = Task { [handler] in
-      let value = try? await metadata.load(.stringValue)
-      guard Task.isCancelled == false else { return }
+    metadataTask?.cancel()
+    metadataTask = Task { [handler] in
+      let value = await Self.title(in: items)
+      guard !Task.isCancelled else { return }
       handler(value)
-    }
-
-    metadataTask.withLock { currentTask in
-      currentTask?.cancel()
-      currentTask = task
     }
   }
 
-  nonisolated func cancel() {
-    metadataTask.withLock { task in
-      task?.cancel()
-      task = nil
+  private static func title(in groups: [[AVMetadataItem]]) async -> String? {
+    var rawValue: String?
+    for items in groups {
+      var formatted: String?
+      for item in items {
+        guard !Task.isCancelled else { return nil }
+        guard let value = try? await item.load(.stringValue) else { continue }
+        if item.identifier == .icyMetadataStreamTitle || item.commonKey == .commonKeyTitle {
+          return value
+        }
+        if rawValue == nil {
+          rawValue = value
+        }
+        if formatted == nil, (try? RadioSong.parse(rawMetadata: value)) != nil {
+          formatted = value
+        }
+      }
+      if let formatted {
+        return formatted
+      }
     }
+    return rawValue
+  }
+
+  func cancel() {
+    metadataTask?.cancel()
+    metadataTask = nil
   }
 }
 

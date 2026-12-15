@@ -22,7 +22,7 @@ struct RadioPlayerTests {
   #if os(iOS) || os(tvOS)
     @Test @MainActor func interruptionParksAndResumesProxyProbe() async throws {
       let player = RadioPlayer()
-      let url = try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip"))
+      let url = URL(fileURLWithPath: "/dev/null")
       let candidate = RadioStreamCandidate(url: url, transport: .proxy)
       player.station = RadioStation(id: UUID(), name: "FIP", streamURL: url, streams: [candidate])
       defer { player.station = nil }
@@ -72,7 +72,7 @@ struct RadioPlayerTests {
     @Test(arguments: [true, false], [true, false])
     @MainActor func interruptionDefersNetworkRecovery(recoveryFirst: Bool, shouldResume: Bool) throws {
       let player = RadioPlayer()
-      let url = try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip"))
+      let url = URL(fileURLWithPath: "/dev/null")
       let candidate = RadioStreamCandidate(url: url, transport: .proxy)
       player.station = RadioStation(id: UUID(), name: "FIP", streamURL: url, streams: [candidate])
       defer { player.station = nil }
@@ -98,9 +98,9 @@ struct RadioPlayerTests {
       #expect(!player.shouldResumeAfterNetworkRecovery)
     }
 
-    @Test @MainActor func interruptionDenialClearsDirectPlaybackIntent() throws {
+    @Test @MainActor func interruptionDenialClearsDirectPlaybackIntent() {
       let player = RadioPlayer()
-      let url = try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac"))
+      let url = URL(fileURLWithPath: "/dev/null")
       player.station = RadioStation(id: UUID(), name: "FIP", streamURL: url)
       defer { player.station = nil }
       player.isPlaybackRequested = true
@@ -122,7 +122,7 @@ struct RadioPlayerTests {
       let player = RadioPlayer()
       let direct = RadioStreamCandidate(url: URL(fileURLWithPath: "/dev/null"))
       let proxy = RadioStreamCandidate(
-        url: try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip")), transport: .proxy
+        url: URL(fileURLWithPath: "/dev/null"), transport: .proxy
       )
       player.station = RadioStation(id: UUID(), name: "FIP", streamURL: direct.url, streams: [direct, proxy])
       defer { player.station = nil }
@@ -172,9 +172,9 @@ struct RadioPlayerTests {
     #expect(RadioPlayer.normalizedVolume(value) == expected)
   }
 
-  @Test @MainActor func proxyOnlyPlaybackWaitsForNetworkRecovery() throws {
+  @Test @MainActor func proxyOnlyPlaybackWaitsForNetworkRecovery() {
     let player = RadioPlayer()
-    let url = try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip"))
+    let url = URL(fileURLWithPath: "/dev/null")
     player.station = RadioStation(
       id: UUID(),
       name: "FIP",
@@ -203,7 +203,7 @@ struct RadioPlayerTests {
   @MainActor
   func playbackCommandsCancelPendingNetworkRecovery(command: PendingRecoveryCommand) throws {
     let player = RadioPlayer()
-    let url = try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip"))
+    let url = URL(fileURLWithPath: "/dev/null")
     let id = try #require(UUID(uuidString: "562DF7BE-E482-4139-929A-A3104807F05F"))
     player.station = RadioStation(id: id, name: "FIP", streamURL: url)
     defer { player.station = nil }
@@ -227,7 +227,7 @@ struct RadioPlayerTests {
 
   @Test @MainActor func publicTogglePreservesPendingNetworkRecovery() throws {
     let player = RadioPlayer()
-    let url = try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip"))
+    let url = URL(fileURLWithPath: "/dev/null")
     let id = try #require(UUID(uuidString: "562DF7BE-E482-4139-929A-A3104807F05F"))
     player.station = RadioStation(id: id, name: "FIP", streamURL: url)
     defer { player.station = nil }
@@ -242,9 +242,9 @@ struct RadioPlayerTests {
 
   @Test @MainActor func bufferingDeadlineAdvancesToProxyAndPauseCancelsItsProbe() async throws {
     let player = RadioPlayer()
-    let direct = RadioStreamCandidate(url: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac")))
+    let direct = RadioStreamCandidate(url: URL(fileURLWithPath: "/dev/null"))
     let proxy = RadioStreamCandidate(
-      url: try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip")),
+      url: URL(fileURLWithPath: "/dev/null"),
       transport: .proxy
     )
     player.station = RadioStation(id: UUID(), name: "FIP", streamURL: direct.url, streams: [direct, proxy])
@@ -274,7 +274,7 @@ struct RadioPlayerTests {
 extension RadioPlayerTests {
   @Test @MainActor func songChangesRestoreCachedStationArtwork() throws {
     let player = RadioPlayer()
-    let streamURL = try #require(URL(string: "https://example.com/stream"))
+    let streamURL = try #require(URL(string: "https://radio.invalid/stream"))
     let artworkURL = URL(fileURLWithPath: "/station.jpg")
     player.station = RadioStation(id: UUID(), name: "Station", streamURL: streamURL, artworkURL: artworkURL)
     let stationArtwork = try #require(player.artwork)
@@ -294,9 +294,9 @@ extension RadioPlayerTests {
     #expect(player.artwork == nil)
   }
 
-  @Test @MainActor func firstProxyAttemptIsNotFallback() throws {
+  @Test @MainActor func firstProxyAttemptIsNotFallback() {
     let player = RadioPlayer()
-    let url = try #require(URL(string: "https://example.com/proxy"))
+    let url = URL(fileURLWithPath: "/dev/null")
     let proxy = RadioStreamCandidate(url: url, transport: .proxy)
     player.station = RadioStation(id: UUID(), name: "Station", streamURL: url, streams: [proxy])
     defer { player.station = nil }
@@ -310,9 +310,9 @@ extension RadioPlayerTests {
     #expect(facts.isEmpty)
   }
 
-  @Test @MainActor func restoringStationMetadataDoesNotPauseSystemPlayback() throws {
+  @Test @MainActor func restoringStationMetadataDoesNotPauseSystemPlayback() {
     let nowPlaying = NowPlaying()
-    let station = RadioStation(id: UUID(), name: "FIP", streamURL: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac")))
+    let station = RadioStation(id: UUID(), name: "FIP", streamURL: URL(fileURLWithPath: "/dev/null"))
     defer { nowPlaying.clear() }
     nowPlaying.setRadioStation(station)
     nowPlaying.setPlaybackState(isPlaying: true)
@@ -323,7 +323,7 @@ extension RadioPlayerTests {
 
   @Test @MainActor func pauseAndResumeFactsFollowActualListening() throws {
     let player = RadioPlayer()
-    let url = try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac"))
+    let url = URL(fileURLWithPath: "/dev/null")
     player.station = RadioStation(id: UUID(), name: "FIP", streamURL: url)
     defer { player.station = nil }
     let attempt = try #require(player.currentPlaybackAttempt)

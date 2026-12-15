@@ -88,18 +88,14 @@ extension RadioStation {
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
 
-    self.id = try values.decode(UUID.self, forKey: .id)
-    self.name = try values.decode(String.self, forKey: .name)
-    self.subtitle = try values.decodeIfPresent(String.self, forKey: .subtitle)
-    self.streamURL = try values.decode(URL.self, forKey: .streamURL)
-    self.artworkURL = try values.decodeIfPresent(URL.self, forKey: .artworkURL)
-    let decodedStreams = try values.decodeIfPresent(
-      [RadioStreamCandidate].self,
-      forKey: .streams
+    try self.init(
+      id: values.decode(UUID.self, forKey: .id),
+      name: values.decode(String.self, forKey: .name),
+      subtitle: values.decodeIfPresent(String.self, forKey: .subtitle),
+      streamURL: values.decode(URL.self, forKey: .streamURL),
+      artworkURL: values.decodeIfPresent(URL.self, forKey: .artworkURL),
+      streams: values.decodeIfPresent([RadioStreamCandidate].self, forKey: .streams) ?? []
     )
-    self.streams =
-      decodedStreams.flatMap { $0.isEmpty ? nil : $0 }
-      ?? [RadioStreamCandidate(url: streamURL)]
   }
 
   /// Encodes the station into a persistent representation.

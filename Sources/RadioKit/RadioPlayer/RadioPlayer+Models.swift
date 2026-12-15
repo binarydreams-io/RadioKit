@@ -45,7 +45,7 @@ extension RadioPlayer {
 
   /// The playback state of the current player item.
   public enum PlaybackState: CustomStringConvertible, Equatable, Sendable {
-    /// Audio is playing.
+    /// The player is playing or buffering an active request.
     case playing
     /// Playback is paused.
     case paused

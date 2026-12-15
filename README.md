@@ -10,7 +10,7 @@
 RadioKit is a Swift package for internet radio playback on Apple platforms.
 It uses `AVPlayer` for live streams and integrates with system media controls.
 
-Version `2.3.1` uses Swift tools 6.3 and builds with Swift 6.3 or later.
+Version `2.3.2` uses Swift tools 6.3 and builds with Swift 6.3 or later.
 CI builds and tests RadioKit with Swift 6.4.
 It supports iOS 17 or later, macOS 14 or later, and tvOS 17 or later.
 The package has no third-party package dependencies.
@@ -25,7 +25,7 @@ Add RadioKit to your package:
 ```swift
 .package(
   url: "https://github.com/binarydreams-io/RadioKit",
-  from: "2.3.1"
+  from: "2.3.2"
 )
 ```
 
@@ -68,6 +68,8 @@ func playExampleStation() {
 `RadioPlayer` uses Observation. Read its observable properties directly from a SwiftUI view or another Observation consumer.
 The initializer selects the first playable candidate and returns `nil` for an empty list.
 Use `player.artwork?.image` to display the image that RadioKit has already decoded.
+Use `player.hasPlaybackIntent` for pending playback and `player.isActuallyPlaying` for active listening.
+The transport state `player.playback` can be `.playing` during buffering.
 Call `pause()` to stop playback, or set `station` to `nil` to clear the player and system integration.
 
 ## App Setup
@@ -142,7 +144,7 @@ It bundles no station logo or audio and is not affiliated with or endorsed by Ra
 
 - Live internet radio through `AVPlayer`.
 - Ordered stream failover by availability and rank.
-- Local equalizer processing on iOS 27 or later when built with Swift 6.4 or later.
+- Local equalizer processing on iOS 27 or later with Swift 6.4 or later, subject to stream and route support.
 - Observable player, song, artwork, and App Group state.
 - System Now Playing information and play, pause, and toggle commands.
 - Network-loss recovery without consuming the next stream candidate.
@@ -159,7 +161,8 @@ RadioKit publishes one library product and one Swift module.
 
 Setting a station builds an internal stream chain.
 The chain sorts direct candidates by availability and rank. The first proxy candidate follows all direct candidates.
-The player advances when a stream fails or buffers for 15 seconds without playing.
+The player advances when a live stream ends, fails, or buffers for 15 seconds without playing.
+After the last candidate ends, another call to `play()` starts from the first candidate.
 
 System media integration activates lazily on the first playback request.
 It remains active while a station is selected and clears when the station becomes `nil`.

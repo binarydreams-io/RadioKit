@@ -58,12 +58,12 @@ struct StreamChainTests {
 
   @Test func triesOneProxyAfterOfflineDirectStreams() throws {
     let direct = RadioStreamCandidate(
-      url: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac")),
+      url: try #require(URL(string: "https://radio.invalid/fip-hifi.aac")),
       rank: 5,
       isOffline: true
     )
     let proxy = RadioStreamCandidate(
-      url: try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip")),
+      url: try #require(URL(string: "https://proxy.invalid/stream?slug=fip")),
       transport: .proxy
     )
     var chain = StreamChain([proxy, direct, proxy])

@@ -2,6 +2,16 @@
 
 All notable changes appear in this file.
 
+## 2.3.2 - 2026-12-15
+
+- Advance when a live stream ends and let Play restart an exhausted station.
+- Ignore stale callbacks when the host pauses or changes stations. Keep repeated Play requests idempotent.
+- Preserve the current attempt across network loss and interruptions. Clear pending recovery when the host declines it.
+- Publish active listening to Now Playing and widgets. Preserve other remote-command handlers and account for other App Group writers.
+- Observe stream changes, prefer timed title fields, and clear the previous stream's metadata during failover.
+- Load and validate artwork off the main actor, cancel discarded requests, and keep the station logo visible until a song cover loads.
+- Reuse the Core Image context and retry iOS equalization on a single loaded audio track when the mix receives no frames.
+
 ## 2.3.1 - 2026-12-11
 
 - Save the selected station when an App Group synchronizer attaches to the player.

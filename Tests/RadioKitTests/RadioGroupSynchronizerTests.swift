@@ -84,7 +84,7 @@ struct RadioGroupSynchronizerTests {
     let station = RadioStation(
       id: try #require(UUID(uuidString: "562DF7BE-E482-4139-929A-A3104807F05F")),
       name: "FIP",
-      streamURL: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac"))
+      streamURL: try #require(URL(string: "https://radio.invalid/fip-hifi.aac"))
     )
     let seededSynchronizer = RadioGroupSynchronizer(defaults: defaults) {}
     seededSynchronizer.setLastStation(station)
@@ -97,5 +97,59 @@ struct RadioGroupSynchronizerTests {
 
     #expect(restored.isPlaying == false)
     #expect(restored.lastStation == station)
+  }
+}
+
+extension RadioGroupSynchronizerTests {
+  @MainActor
+  @Test func writesFollowPersistentStateAcrossMultipleSynchronizers() throws {
+    let name = "Group-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    var reloads = 0
+    let first = RadioGroupSynchronizer(defaults: defaults) { reloads += 1 }
+    let second = RadioGroupSynchronizer(defaults: defaults) {}
+    let url = URL(fileURLWithPath: "/dev/null")
+    let original = RadioStation(id: UUID(), name: "Original", streamURL: url)
+    let other = RadioStation(id: UUID(), name: "Other", streamURL: url)
+    first.setLastStation(original)
+    second.setLastStation(other)
+    second.setPlaying(true)
+
+    first.setLastStation(original)
+    first.setPlaying(false)
+    let stored = RadioGroupSynchronizer(defaults: defaults) {}
+    #expect(stored.lastStation == original)
+    #expect(!stored.isPlaying)
+    #expect(reloads == 3)
+
+    second.setLastStation(other)
+    second.setPlaying(true)
+    first.setLastStation(other)
+    first.setPlaying(true)
+    #expect(first.lastStation == other)
+    #expect(first.isPlaying)
+    #expect(reloads == 3)
+  }
+
+  @MainActor
+  @Test func widgetTracksListeningInsteadOfProxyBuffering() throws {
+    let name = "Widget-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let player = RadioPlayer()
+    let proxy = RadioStreamCandidate(url: URL(fileURLWithPath: "/dev/null"), transport: .proxy)
+    player.station = RadioStation(id: UUID(), name: "Station", streams: [proxy])
+    defer { player.station = nil }
+    let sync = RadioGroupSynchronizer(defaults: defaults) {}
+    player.isPlaybackRequested = true
+    player.prepareCurrentCandidate()
+    player.groupSynchronizer = sync
+    #expect(!sync.isPlaying)
+    #expect(player.hasPlaybackIntent)
+    player.beginListening()
+    #expect(sync.isPlaying)
+    player.stopListening()
+    #expect(!sync.isPlaying)
   }
 }

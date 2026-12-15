@@ -11,45 +11,19 @@
   import Cocoa
 #endif
 
-#if canImport(UIKit)
-  extension UIImage {
-    /// The average color of the image, or `nil` if it cannot be computed.
-    /// - Complexity: O(*n*) in the number of pixels. The image renders through a Core
-    ///   Image area-average filter, so do not call this repeatedly, and keep it off
-    ///   the main thread for large images.
-    public var averageColor: CGColor? {
-      averageColorValue
-    }
-  }
+private let averageColorContext = CIContext(options: [.workingColorSpace: kCFNull as Any])
 
-#elseif os(macOS)
-  extension NSImage {
-    /// The average color of the image, or `nil` if it cannot be computed.
-    /// - Complexity: O(*n*) in the number of pixels. The image renders through a Core
-    ///   Image area-average filter, so do not call this repeatedly, and keep it off
-    ///   the main thread for large images.
-    public var averageColor: CGColor? {
-      averageColorValue
-    }
-  }
-#endif
-
-extension PlatformImage {
-  /// Shared implementation backing the public `averageColor` property.
-  fileprivate var averageColorValue: CGColor? {
+extension RadioArtworkImage {
+  /// The average color of the image, or `nil` if it cannot be computed.
+  /// - Complexity: O(*n*) in the number of pixels. Render large images off the main thread.
+  public var averageColor: CGColor? {
     #if canImport(UIKit)
       guard let inputImage = CIImage(image: self) else { return nil }
     #elseif os(macOS)
       guard let inputImage = asCIImage() else { return nil }
     #endif
 
-    let extentVector = CIVector(
-      x: inputImage.extent.origin.x,
-      y: inputImage.extent.origin.y,
-      z: inputImage.extent.size.width,
-      w: inputImage.extent.size.height
-    )
-
+    let extentVector = CIVector(cgRect: inputImage.extent)
     guard
       let filter = CIFilter(
         name: "CIAreaAverage",
@@ -63,8 +37,7 @@ extension PlatformImage {
     guard let outputImage = filter.outputImage else { return nil }
 
     var bitmap = [UInt8](repeating: 0, count: 4)
-    let context = CIContext(options: [.workingColorSpace: kCFNull as Any])
-    context.render(
+    averageColorContext.render(
       outputImage,
       toBitmap: &bitmap,
       rowBytes: 4,

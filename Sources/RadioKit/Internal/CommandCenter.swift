@@ -16,6 +16,7 @@ final class CommandCenter {
   private struct Target {
     let command: MPRemoteCommand
     let token: Any
+    let wasEnabled: Bool
   }
 
   private let commandCenter = MPRemoteCommandCenter.shared()
@@ -38,17 +39,22 @@ final class CommandCenter {
   func invalidate() {
     for target in targets {
       target.command.removeTarget(target.token)
-      target.command.isEnabled = false
+      if !target.wasEnabled {
+        target.command.isEnabled = false
+      }
     }
     targets.removeAll()
   }
 
   private func addTarget(to command: MPRemoteCommand, action: @escaping Action) {
-    command.isEnabled = true
+    let wasEnabled = command.isEnabled
+    if !wasEnabled {
+      command.isEnabled = true
+    }
     let token = command.addTarget { _ in
       Self.performOnMainActor(action)
     }
-    targets.append(Target(command: command, token: token))
+    targets.append(Target(command: command, token: token, wasEnabled: wasEnabled))
   }
 
   nonisolated private static func performOnMainActor(

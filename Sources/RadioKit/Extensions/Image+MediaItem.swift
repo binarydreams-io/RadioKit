@@ -13,31 +13,15 @@ import MediaPlayer
   import AppKit
 #endif
 
-#if canImport(UIKit)
-  extension UIImage {
-    /// A Now Playing artwork wrapper that renders this image at any requested size.
-    public var mediaItemArtwork: MPMediaItemArtwork {
-      MPMediaItemArtwork(boundsSize: size) { _ in self }
-    }
-
-    /// The previous name of `mediaItemArtwork`.
-    @available(*, deprecated, renamed: "mediaItemArtwork")
-    public var artwork: MPMediaItemArtwork {
-      mediaItemArtwork
-    }
+extension RadioArtworkImage {
+  /// A Now Playing artwork wrapper that renders this image at any requested size.
+  public var mediaItemArtwork: MPMediaItemArtwork {
+    MPMediaItemArtwork(boundsSize: size) { _ in self }
   }
 
-#elseif canImport(AppKit)
-  extension NSImage {
-    /// A Now Playing artwork wrapper that renders this image at any requested size.
-    public var mediaItemArtwork: MPMediaItemArtwork {
-      MPMediaItemArtwork(boundsSize: size) { _ in self }
-    }
-
-    /// The previous name of `mediaItemArtwork`.
-    @available(*, deprecated, renamed: "mediaItemArtwork")
-    public var artwork: MPMediaItemArtwork {
-      mediaItemArtwork
-    }
+  /// The previous name of `mediaItemArtwork`.
+  @available(*, deprecated, renamed: "mediaItemArtwork")
+  public var artwork: MPMediaItemArtwork {
+    mediaItemArtwork
   }
-#endif
+}

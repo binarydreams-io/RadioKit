@@ -15,9 +15,10 @@ struct RadioStationTests {
     #expect(station.streams == [RadioStreamCandidate(url: streamURL)])
   }
 
-  @Test func decodingAllowsMissingOptionalFieldsAndStreams() throws {
+  @Test(arguments: ["", #","streams":null"#, #","streams":[]"#])
+  func decodingAllowsMissingOptionalFieldsAndStreams(streams: String) throws {
     let data = Data(
-      #"{"id":"9B49455B-EF2B-4D3C-86B2-52D211A06E5F","name":"Example Radio","streamURL":"https:\/\/example.com\/radio"}"#
+      #"{"id":"9B49455B-EF2B-4D3C-86B2-52D211A06E5F","name":"Example Radio","streamURL":"https://radio.invalid/live"\#(streams)}"#
         .utf8
     )
 
@@ -31,7 +32,7 @@ struct RadioStationTests {
 
   @Test func decodesExistingStreamCandidatesWithoutTransport() throws {
     let data = Data(
-      #"{"url":"https://icecast.radiofrance.fr/fip-hifi.aac","rank":0,"isOffline":false}"#.utf8
+      #"{"url":"https://radio.invalid/fip-hifi.aac","rank":0,"isOffline":false}"#.utf8
     )
 
     let candidate = try JSONDecoder().decode(RadioStreamCandidate.self, from: data)
@@ -64,10 +65,10 @@ struct RadioStationTests {
 
 extension RadioStationTests {
   @Test @MainActor func candidatesInitializerUsesFirstPlaybackAttempt() throws {
-    let offline = RadioStreamCandidate(url: try #require(URL(string: "https://icecast.radiofrance.fr/offline")), rank: 0, isOffline: true)
-    let lowerPriority = RadioStreamCandidate(url: try #require(URL(string: "https://icecast.radiofrance.fr/lower")), rank: 3)
-    let best = RadioStreamCandidate(url: try #require(URL(string: "https://icecast.radiofrance.fr/fip-hifi.aac")), rank: 1)
-    let proxy = RadioStreamCandidate(url: try #require(URL(string: "https://proxy.radiotuna.app/stream?slug=fip")), transport: .proxy)
+    let offline = RadioStreamCandidate(url: try #require(URL(string: "https://radio.invalid/offline")), rank: 0, isOffline: true)
+    let lowerPriority = RadioStreamCandidate(url: try #require(URL(string: "https://radio.invalid/lower")), rank: 3)
+    let best = RadioStreamCandidate(url: try #require(URL(string: "https://radio.invalid/fip-hifi.aac")), rank: 1)
+    let proxy = RadioStreamCandidate(url: try #require(URL(string: "https://proxy.invalid/stream?slug=fip")), transport: .proxy)
     #expect(RadioStation(id: UUID(), name: "FIP", streams: []) == nil)
 
     for (streams, expected) in [([proxy, offline, lowerPriority, best], best), ([proxy], proxy)] {

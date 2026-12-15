@@ -1,9 +1,13 @@
 # Limitations
 
-- RadioKit supports iOS 17 or later and macOS 14 or later. It does not support Linux, Windows, or non-Apple runtimes.
+- RadioKit supports iOS 17 or later, macOS 14 or later, and tvOS 17 or later. It does not support Linux, Windows, or non-Apple runtimes.
 - Live streams depend on remote endpoints, network paths, DNS, TLS, and server behavior that RadioKit does not control.
 - `AVPlayer` determines supported codecs, containers, redirects, buffering, and transport behavior. A candidate's `codec` value is informational.
-- Failover starts when `AVPlayer` reports a failure or a stream buffers for 15 seconds without playing.
+- RadioKit treats the end of a live stream as a failure. A finite file also triggers failover when it ends.
+- A player error or 15 seconds of buffering without playback also triggers failover.
+- The equalizer requires iOS 27 or later, a Swift 6.4 or later build, local output, and PCM frames from the system audio tap.
+  Some streams play without providing frames. This occurred with HLS and continuous MP3 on the iOS 27.2 simulator.
+  Check `equalizerAvailability` on the target device and allow playback to continue when it reports `.unavailable`.
 - The `isOffline` value is a catalog hint. Direct streams go straight to `AVPlayer`. For a proxy, RadioKit first sends an HTTP GET to identify HLS.
 - App Transport Security applies to stream and artwork URLs. The host app owns any exceptions.
 - Timed song metadata must contain `Artist - Title`. RadioKit preserves later separators in the title.

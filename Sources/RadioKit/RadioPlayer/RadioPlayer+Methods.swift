@@ -6,7 +6,7 @@
 //
 
 extension RadioPlayer {
-  private var hasCancellablePlaybackIntent: Bool {
+  var hasCancellablePlaybackIntent: Bool {
     isPlaybackRequested || shouldResumeAfterNetworkRecovery
   }
 
@@ -25,7 +25,7 @@ extension RadioPlayer {
     let attempt = currentPlaybackAttempt
     let shouldReport = reason == .application || (attempt != nil && isPlaybackRequested && listening.hasStarted)
     wasPlaybackActiveBeforeInterruption = false
-    pause(keepingStatus: nil, preservingRecoveryIntent: false)
+    guard pause(keepingStatus: nil, preservingRecoveryIntent: false) else { return }
     if shouldReport {
       playbackFactHandler?(.paused(reason, attempt))
     }
@@ -47,22 +47,31 @@ extension RadioPlayer {
 extension RadioPlayer {
   @discardableResult
   func startPlayback(continuation: PlaybackContinuation = .userRequest) -> Bool {
-    guard station != nil, allowsPlaybackContinuation(continuation) else { return false }
-    guard isPlaybackRequested == false else { return true }
+    guard station != nil else { return false }
+    if isPlaybackRequested {
+      return true
+    }
+    guard !wasPlaybackActiveBeforeInterruption, allowsPlaybackContinuation(continuation) else { return false }
 
     if chain?.isExhausted == true {
       chain?.reset()
       didReportProxyFallback = false
     }
 
-    guard chain?.current != nil, activateSystemIntegration() else { return false }
+    guard chain?.current != nil, activateSystemIntegration() else {
+      if shouldResumeAfterNetworkRecovery {
+        pause(keepingStatus: nil, preservingRecoveryIntent: false)
+      }
+      return false
+    }
 
     if continuation == .userRequest, listening.hasStarted, status != .streamFailed, status != .networkLost {
       resumeFactPending = true
     }
+    shouldResumeAfterNetworkRecovery = false
     isPlaybackRequested = true
     if network == .unsatisfied {
-      handleNetworkUpdate(isSatisfied: false)
+      suspendForNetworkLoss()
       return false
     }
     prepareCurrentCandidate()
@@ -70,27 +79,36 @@ extension RadioPlayer {
   }
 
   func allowsPlaybackContinuation(_ continuation: PlaybackContinuation = .automatic) -> Bool {
-    guard playbackContinuationHandler?(continuation) == false else { return true }
+    let generation = itemGeneration
+    // Reentrant Play for this request must wait for the original decision.
+    guard pendingApprovalGeneration != generation else { return false }
+    guard let playbackContinuationHandler else { return true }
+    pendingApprovalGeneration = generation
+    let approved = playbackContinuationHandler(continuation)
+    pendingApprovalGeneration = nil
+    // The host can pause, select a station, or start a new request synchronously.
+    guard itemGeneration == generation else { return false }
+    if approved {
+      return true
+    }
     if hasCancellablePlaybackIntent {
       pause(keepingStatus: nil, preservingRecoveryIntent: false)
     }
     return false
   }
 
+  @discardableResult
   func pause(
     keepingStatus errorStatus: Status?,
     preservingRecoveryIntent: Bool
-  ) {
-    isPlaybackRequested = false
+  ) -> Bool {
     if preservingRecoveryIntent == false {
       shouldResumeAfterNetworkRecovery = false
       resumeFactPending = false
     }
 
-    player.pause()
-    tearDownPlayer()
-    resetObservers()
     status = errorStatus ?? (station == nil ? .noStation : .idle)
+    return tearDownPlayer()
   }
 
   func handleRemotePlay() -> Bool {

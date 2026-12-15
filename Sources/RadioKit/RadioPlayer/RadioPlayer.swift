@@ -22,16 +22,8 @@ import Observation
   /// The current high-level status of the player.
   public internal(set) var status: Status = .noStation
 
-  /// The current playback state of the player.
-  public internal(set) var playback: PlaybackState = .paused {
-    didSet {
-      guard playback != oldValue else { return }
-
-      let isPlaying = playback == .playing
-      nowPlaying?.setPlaybackState(isPlaying: isPlaying)
-      groupSynchronizer?.setPlaying(isPlaying)
-    }
-  }
+  /// The transport state, including buffering. Use ``isActuallyPlaying`` to track listening.
+  public internal(set) var playback: PlaybackState = .paused
 
   /// The playback volume in the range `0...1`.
   ///
@@ -65,23 +57,23 @@ import Observation
   /// The current network reachability state.
   public internal(set) var network: NetworkState = .satisfied
 
+  private var selectedStation: RadioStation?
+
   /// The station selected for playback.
   public var station: RadioStation? {
-    willSet {
-      tearDownPlayer()
-      resetObservers()
+    get { selectedStation }
+    set {
+      // The final listening fact can synchronously select and start another station.
+      guard tearDownPlayer() else { return }
       shouldResumeAfterNetworkRecovery = false
       wasPlaybackActiveBeforeInterruption = false
-    }
-
-    didSet {
+      selectedStation = newValue
       playbackSelectionID = station.map { _ in UUID() }
       listening.resetSelection()
       resumeFactPending = false
       didReportProxyFallback = false
       guard let station else {
         stationArtwork = nil
-        artwork = nil
         status = .noStation
         chain = nil
         deactivateSystemIntegration()
@@ -89,7 +81,6 @@ import Observation
       }
 
       stationArtwork = makeArtwork(for: station)
-      artwork = stationArtwork
       status = .idle
       chain = StreamChain(station.streams)
       nowPlaying?.setRadioStation(station)
@@ -144,7 +135,6 @@ import Observation
     @ObservationIgnored var equalizerMonitor: Task<Void, Never>?
   #endif
 
-  @ObservationIgnored
   var chain: StreamChain?
 
   /// The App Group synchronizer that receives station and playback changes.
@@ -153,58 +143,49 @@ import Observation
       if let station {
         groupSynchronizer?.setLastStation(station)
       }
-      groupSynchronizer?.setPlaying(playback == .playing)
+      groupSynchronizer?.setPlaying(isActuallyPlaying)
     }
   }
 
   /// The song that the current stream reports, if available.
   public internal(set) var song: RadioSong? {
-    willSet {
-      guard let newMetadata = newValue else { return }
-
-      _ = withObservationTracking {
-        newMetadata.artwork
-      } onChange: { [weak self, weak newMetadata] in
-        Task { @MainActor [weak self, weak newMetadata] in
-          guard
-            let self,
-            let newMetadata,
-            song === newMetadata,
-            isPlaybackRequested
-          else { return }
-
-          artwork = newMetadata.artwork ?? stationArtwork
-        }
-      }
-    }
-
     didSet {
       oldValue?.cancelMetadataTask()
-
       if let song {
         nowPlaying?.setSong(artist: song.artist, title: song.title)
       } else {
         nowPlaying?.setRadioStation(station)
       }
-      artwork = song?.artwork ?? stationArtwork
+      nowPlaying?.setArtwork(artwork?.image?.mediaItemArtwork)
     }
   }
 
-  /// The current song artwork, or the station artwork when no song is known.
-  public internal(set) var artwork: RadioArtwork? {
-    didSet {
-      nowPlaying?.setArtwork(artwork?.image?.mediaItemArtwork)
-      guard let newArtwork = artwork, newArtwork !== oldValue else { return }
+  /// The song cover when ready, falling back to the station's loaded logo.
+  /// If neither image is ready, the preferred source still exposes its URL.
+  public var artwork: RadioArtwork? {
+    // Equal URLs can belong to distinct loading tasks after a new selection.
+    _ = playbackSelectionID
+    let cover = song?.artwork
+    if cover?.image != nil {
+      return cover
+    }
+    if stationArtwork?.image != nil {
+      return stationArtwork
+    }
+    return cover ?? stationArtwork
+  }
 
-      _ = withObservationTracking {
-        newArtwork.image
-      } onChange: { [weak self, weak newArtwork] in
-        Task { @MainActor [weak self, weak newArtwork] in
-          guard let self, let newArtwork, artwork === newArtwork else { return }
-          nowPlaying?.setArtwork(newArtwork.image?.mediaItemArtwork)
-        }
+  func observeNowPlayingArtwork() {
+    guard let nowPlaying else { return }
+    let image = withObservationTracking {
+      artwork?.image
+    } onChange: { [weak self, weak nowPlaying] in
+      Task { @MainActor [weak self, weak nowPlaying] in
+        guard let self, let nowPlaying, self.nowPlaying === nowPlaying else { return }
+        observeNowPlayingArtwork()
       }
     }
+    nowPlaying.setArtwork(image?.mediaItemArtwork)
   }
 
   /// The unparsed metadata string last delivered by the stream.
@@ -234,6 +215,12 @@ import Observation
     player.volume = volume
   }
 
+  isolated deinit {
+    listeningTask?.cancel()
+    cancelItemWork()
+    deactivateSystemIntegration()
+  }
+
   let player = AVPlayer()
   var playerItem: AVPlayerItem?
   var nowPlaying: NowPlaying?
@@ -249,15 +236,16 @@ import Observation
   var didReportProxyFallback = false
 
   @ObservationIgnored var listeningTask: Task<Void, Never>?
-  @ObservationIgnored private var stationArtwork: RadioArtwork?
+  private var stationArtwork: RadioArtwork?
   @ObservationIgnored var proxyProbe: Task<Void, Never>?
   @ObservationIgnored var bufferingTask: Task<Void, Never>?
+  @ObservationIgnored var itemEndObservers: [NSObjectProtocol] = []
+  @ObservationIgnored var itemEndedDuringInterruption = false
+  @ObservationIgnored var wasPlaybackActiveBeforeInterruption = false
+  @ObservationIgnored var pendingApprovalGeneration: UInt64?
 
   #if os(iOS) || os(tvOS)
     var interruptionObserver: NSObjectProtocol?
-    var wasPlaybackActiveBeforeInterruption = false
-  #else
-    var wasPlaybackActiveBeforeInterruption = false
   #endif
 
   var timeControlStatusObserver: NSKeyValueObservation?

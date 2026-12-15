@@ -62,6 +62,17 @@ struct RadioEqualizerTests {
     #expect(original.elementsEqual(UnsafeBufferPointer(start: samples, count: original.count)))
   }
 
+  @Test(arguments: [true, false])
+  func rejectsInvalidFrameCountsEvenInBypass(interleaved: Bool) throws {
+    let input = try makeBuffer(interleaved: interleaved, frequencies: [1000, 0])
+    let dsp = RadioEqualizerDSP(sampleRate: 48_000, channelCount: 2, interleaved: interleaved)
+    let list = input.mutableAudioBufferList
+    #expect(!dsp.process(list, frameCount: -1, enabled: false))
+    #expect(!dsp.process(list, frameCount: Int.max))
+    #expect(!dsp.process(list, frameCount: Int(input.frameLength) + 1))
+    #expect(dsp.process(list, frameCount: Int(input.frameLength)))
+  }
+
   private func makeBuffer(interleaved: Bool, frequencies: [Double]) throws -> AVAudioPCMBuffer {
     let format = try #require(AVAudioFormat(
       commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: interleaved
@@ -88,3 +99,33 @@ struct RadioEqualizerTests {
     return sqrt(sum / Double(frameCount / 2))
   }
 }
+
+#if os(iOS) && compiler(>=6.4)
+  extension RadioEqualizerTests {
+    @available(iOS 27, *)
+    @MainActor
+    @Test func localAudioReachesEqualizerAndDetachesOnPause() async throws {
+      let player = RadioPlayer()
+      guard player.isEqualizerOutputSupported else { return }
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+      defer {
+        player.station = nil
+        try? FileManager.default.removeItem(at: url)
+      }
+      try writeSilentWAV(to: url)
+      player.station = RadioStation(id: UUID(), name: "Local", streamURL: url)
+      player.updateEqualizer(.init(gainMillibels: [300]))
+      player.isPlaybackRequested = true
+      player.prepareCurrentCandidate()
+      let item = try #require(player.playerItem)
+      try await waitForChange(within: .seconds(8)) { player.equalizerAvailability != .checking }
+      #expect(player.equalizerAvailability == .available)
+      #expect((player.equalizerTap?.processedFrames ?? 0) > 0)
+
+      player.pause()
+      #expect(player.equalizerTap == nil)
+      #expect(item.audioMix == nil)
+      #expect(player.equalizerAvailability == .noStream)
+    }
+  }
+#endif

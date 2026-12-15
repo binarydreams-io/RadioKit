@@ -51,15 +51,14 @@ struct PlaybackListening {
 
 extension RadioPlayer {
   func beginListening() {
-    guard let attempt = currentPlaybackAttempt else { return }
+    guard !listening.isActive, let attempt = currentPlaybackAttempt else { return }
     let now = ContinuousClock.now
     let didStart = listening.begin(at: now)
+    publishListeningState()
     if listeningTask == nil, let remaining = listening.timeUntilMilestone(at: now) {
-      listeningTask = Task { @MainActor [weak self] in
-        guard await (try? Task.sleep(until: now + remaining, clock: .continuous)) != nil,
-              let self, !Task.isCancelled else { return }
-        listeningTask = nil
-        reportListeningMilestone(attempt: attempt, now: .now)
+      listeningTask = scheduleForCurrentItem(at: now + remaining) { radio in
+        radio.listeningTask = nil
+        radio.reportListeningMilestone(attempt: attempt, now: .now)
       }
     }
 
@@ -78,9 +77,15 @@ extension RadioPlayer {
     listeningTask = nil
     let now = ContinuousClock.now
     listening.stop(at: now)
+    publishListeningState()
     if let attempt = currentPlaybackAttempt {
       reportListeningMilestone(attempt: attempt, now: now)
     }
+  }
+
+  private func publishListeningState() {
+    nowPlaying?.setPlaybackState(isPlaying: isActuallyPlaying)
+    groupSynchronizer?.setPlaying(isActuallyPlaying)
   }
 
   private func reportListeningMilestone(attempt: PlaybackAttempt, now: ContinuousClock.Instant) {

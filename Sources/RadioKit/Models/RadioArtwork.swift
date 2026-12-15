@@ -5,9 +5,7 @@
 //  Created by Leonid Frolov on 18.05.2023.
 //
 
-@preconcurrency import Foundation
-import ImageIO
-import MediaPlayer
+import Foundation
 
 #if canImport(UIKit)
   import UIKit
@@ -32,85 +30,51 @@ import MediaPlayer
   /// The decoded image, or nil until artwork is available.
   public internal(set) var image: RadioArtworkImage?
 
-  private static let maximumResponseSize = 8 * 1_024 * 1_024
-  private static let maximumDimension = 4_096
-  private static let maximumPixelCount = 16_777_216
-  private static let cache = URLCache(
-    memoryCapacity: 16 * 1_024 * 1_024,
-    diskCapacity: 64 * 1_024 * 1_024
-  )
-  private static let sessionDelegate = ArtworkSessionDelegate()
-  private static let session: URLSession = {
-    let configuration = URLSessionConfiguration.default
-    configuration.httpCookieStorage = nil
-    configuration.httpShouldSetCookies = false
-    configuration.urlCredentialStorage = nil
-    configuration.urlCache = cache
-    configuration.requestCachePolicy = .useProtocolCachePolicy
-    configuration.timeoutIntervalForRequest = 30
-    configuration.timeoutIntervalForResource = 60
-    return URLSession(
-      configuration: configuration,
-      delegate: sessionDelegate,
-      delegateQueue: nil
-    )
-  }()
-
-  private var fetchTask: Task<Void, Never>?
+  @ObservationIgnored private(set) var fetchTask: Task<Void, Never>?
 
   init(
     url: URL,
     backgroundColor: CGColor? = nil,
     primaryTextColor: CGColor? = nil,
-    secondaryTextColor: CGColor? = nil
+    secondaryTextColor: CGColor? = nil,
+    loader: ArtworkLoader = .shared
   ) {
     self.url = url
     self.primaryTextColor = primaryTextColor
     self.secondaryTextColor = secondaryTextColor
+    self.backgroundColor = backgroundColor
+    self.isBackgroundDark = backgroundColor?.isDark
 
-    let cached = cachedArtwork()
-    self.image = cached?.image
-
-    if let backgroundColor {
-      self.backgroundColor = backgroundColor
-      self.isBackgroundDark = backgroundColor.isDark
-    }
-
-    guard isAllowedArtworkURL(url) else {
+    guard ArtworkLoader.allows(url) else {
       Log.error(Error.invalidURL.localizedDescription)
       return
     }
 
+    // Keep the request independent of the model so deinit can cancel it in flight.
+    let deriveColor = backgroundColor == nil
     self.fetchTask = Task { [weak self] in
-      if let cachedImage = cached?.image, backgroundColor == nil {
-        let cachedColor = await Self.averageColor(of: cachedImage)
-
-        if let cachedColor, let self {
-          self.backgroundColor = cachedColor
-          self.isBackgroundDark = cachedColor.isDark
-        }
+      let cached = await loader.cachedArtwork(for: url)
+      if let cached {
+        await self?.publish(cached.image, deriveColor: deriveColor)
       }
-
       do {
-        guard
-          let self,
-          let currentImage = try await revalidatedImage(against: cached)
-        else { return }
-
-        self.image = currentImage
-
-        if backgroundColor == nil,
-          let newColor = await Self.averageColor(of: currentImage)
-        {
-          self.backgroundColor = newColor
-          self.isBackgroundDark = newColor.isDark
+        try Task.checkCancellation()
+        if let image = try await loader.revalidatedImage(for: url, against: cached) {
+          await self?.publish(image, deriveColor: deriveColor)
         }
-      } catch is CancellationError {
-        return
       } catch {
+        guard !Task.isCancelled else { return }
         Log.error("Artwork loading failed: \(error.localizedDescription)")
       }
     }
+  }
+
+  private func publish(_ image: RadioArtworkImage, deriveColor: Bool) async {
+    guard !Task.isCancelled else { return }
+    self.image = image
+    guard deriveColor, let color = await Self.averageColor(of: image), !Task.isCancelled else { return }
+    backgroundColor = color
+    isBackgroundDark = color.isDark
   }
 
   isolated deinit {
@@ -131,150 +95,6 @@ import MediaPlayer
   ) async -> CGColor? {
     image.averageColor
   }
-}
-
-// MARK: - Cache and Loading
-
-extension RadioArtwork {
-  fileprivate struct CachedArtwork {
-    let image: PlatformImage
-    let data: Data
-    let response: HTTPURLResponse
-
-    var revalidationHeader: (field: String, value: String)? {
-      guard
-        response.value(forHTTPHeaderField: "Cache-Control") == nil,
-        response.value(forHTTPHeaderField: "Expires") == nil
-      else { return nil }
-
-      if let tag = response.value(forHTTPHeaderField: "ETag") {
-        return ("If-None-Match", tag)
-      }
-
-      if let modified = response.value(forHTTPHeaderField: "Last-Modified") {
-        return ("If-Modified-Since", modified)
-      }
-
-      return nil
-    }
-  }
-
-  fileprivate func cachedArtwork() -> CachedArtwork? {
-    let request = URLRequest(url: url)
-    guard
-      isAllowedArtworkURL(url),
-      let cached = Self.cache.cachedResponse(for: request),
-      let response = cached.response as? HTTPURLResponse,
-      cached.data.count <= Self.maximumResponseSize,
-      let image = try? Self.decodeImage(from: cached.data)
-    else {
-      Self.cache.removeCachedResponse(for: request)
-      return nil
-    }
-
-    return CachedArtwork(image: image, data: cached.data, response: response)
-  }
-
-  fileprivate func revalidatedImage(against cached: CachedArtwork?) async throws -> PlatformImage? {
-    guard isAllowedArtworkURL(url) else {
-      throw Error.invalidURL
-    }
-
-    var request = URLRequest(url: url)
-
-    if let header = cached?.revalidationHeader {
-      request.cachePolicy = .reloadIgnoringLocalCacheData
-      request.setValue(header.value, forHTTPHeaderField: header.field)
-    }
-
-    let (bytes, response) = try await Self.session.bytes(for: request)
-    guard
-      let httpResponse = response as? HTTPURLResponse,
-      isAllowedArtworkURL(httpResponse.url)
-    else {
-      throw Error.invalidServerResponse
-    }
-
-    guard httpResponse.statusCode != 304 else { return nil }
-    guard httpResponse.statusCode == 200 else {
-      throw Error.invalidServerResponse
-    }
-
-    let expectedLength = httpResponse.expectedContentLength
-    guard expectedLength < 0 || expectedLength <= Self.maximumResponseSize else {
-      throw Error.responseTooLarge
-    }
-
-    var data = Data()
-    if expectedLength > 0 {
-      data.reserveCapacity(Int(expectedLength))
-    }
-
-    for try await byte in bytes {
-      try Task.checkCancellation()
-      guard data.count < Self.maximumResponseSize else {
-        throw Error.responseTooLarge
-      }
-      data.append(byte)
-    }
-
-    guard data != cached?.data else { return nil }
-    return try Self.decodeImage(from: data)
-  }
-
-  fileprivate static func decodeImage(from data: Data) throws -> PlatformImage {
-    guard data.count <= maximumResponseSize else {
-      throw Error.responseTooLarge
-    }
-
-    guard
-      let source = CGImageSourceCreateWithData(data as CFData, nil),
-      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
-        as? [CFString: Any],
-      let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-      let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
-    else {
-      throw Error.unsupportedImageType
-    }
-
-    guard
-      width > 0,
-      height > 0,
-      width <= maximumDimension,
-      height <= maximumDimension,
-      width <= maximumPixelCount / height
-    else {
-      throw Error.imageDimensionsTooLarge
-    }
-
-    guard let image = PlatformImage(data: data) else {
-      throw Error.unsupportedImageType
-    }
-
-    return image
-  }
-}
-
-private final class ArtworkSessionDelegate: NSObject, URLSessionTaskDelegate {
-  nonisolated func urlSession(
-    _ session: URLSession,
-    task: URLSessionTask,
-    willPerformHTTPRedirection response: HTTPURLResponse,
-    newRequest request: URLRequest,
-    completionHandler: @escaping (URLRequest?) -> Void
-  ) {
-    completionHandler(isAllowedArtworkURL(request.url) ? request : nil)
-  }
-}
-
-private func isAllowedArtworkURL(_ url: URL?) -> Bool {
-  guard
-    let url,
-    let scheme = url.scheme?.lowercased(),
-    scheme == "http" || scheme == "https"
-  else { return false }
-
-  return url.user == nil && url.password == nil
 }
 
 // MARK: - Errors

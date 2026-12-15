@@ -22,15 +22,18 @@ func configureSharedPlaybackState() {
 }
 ```
 
-After attachment, the player stores a selected station and changes to the playing flag.
-Each changed value requests a reload of all WidgetKit timelines.
+After attachment, the player stores the selected station and the current value of ``RadioPlayer/isActuallyPlaying``.
+The flag stays false during startup, buffering, network loss, and audio-session interruptions.
+The synchronizer compares each write against the suite and requests a WidgetKit timeline reload only when the stored value changes.
 
 An extension can create its own synchronizer with the same suite name.
-Read ``RadioGroupSynchronizer/lastStation`` and ``RadioGroupSynchronizer/isPlaying`` from that instance.
+Create it when building the timeline to read a fresh snapshot of ``RadioGroupSynchronizer/lastStation`` and ``RadioGroupSynchronizer/isPlaying``.
+Observation tracks updates made through that instance. Other processes can change the stored values independently.
 
 ## Data Boundary
 
-The synchronizer stores a JSON-encoded ``RadioStation`` and one Boolean value.
+The synchronizer stores a JSON-encoded ``RadioStation`` and one Boolean value in separate keys.
+Concurrent writers can overwrite each other. The two keys have no shared transaction.
 It does not share an `AVPlayer`, audio-session state, live metadata, or downloaded artwork.
 
 If the suite name is invalid or unavailable, the synchronizer keeps default values and cannot persist changes.

@@ -40,8 +40,17 @@ import Foundation
     self.artist = parsed.artist
     self.title = parsed.title
 
+    let searchTerm = "\(parsed.artist) \(parsed.title)"
     self.metadataTask = Task { [weak self] in
-      await self?.fillMetadata()
+      do {
+        try Task.checkCancellation()
+        let song = try await Self.findSong(searchTerm: searchTerm)
+        try Task.checkCancellation()
+        self?.apply(song)
+      } catch {
+        guard !Task.isCancelled else { return }
+        Log.debug(error.localizedDescription)
+      }
     }
   }
 
@@ -91,16 +100,9 @@ import Foundation
 // MARK: - Helpers
 
 extension RadioSong {
-  /// Looks the song up in Apple Music and adopts its artwork when the catalog
-  /// has a match. A failed lookup leaves the parsed artist and title in place.
-  fileprivate func fillMetadata() async {
-    do {
-      catalogSong = try await findSong()
-    } catch {
-      Log.debug(error.localizedDescription)
-    }
-
-    if let artwork = catalogSong?.artwork, let artworkURL = artwork.url(width: 600, height: 600) {
+  fileprivate func apply(_ song: Song) {
+    catalogSong = song
+    if let artwork = song.artwork, let artworkURL = artwork.url(width: 600, height: 600) {
       self.artwork = RadioArtwork(
         url: artworkURL,
         backgroundColor: artwork.backgroundColor,
@@ -111,12 +113,11 @@ extension RadioSong {
   }
 
   /// The best Apple Music catalog match for the parsed artist and title.
-  fileprivate func findSong() async throws -> Song {
+  fileprivate static func findSong(searchTerm: String) async throws -> Song {
     guard MusicAuthorization.currentStatus == .authorized else {
       throw Error.musicNotAuthorized
     }
 
-    let searchTerm = "\(artist) \(title)"
     var searchRequest = MusicCatalogSearchRequest(term: searchTerm, types: [Song.self])
     searchRequest.includeTopResults = true
     searchRequest.limit = 1

@@ -70,25 +70,29 @@ final class RadioEqualizerDSP {
     limiterGain = 1
   }
 
-  func process(_ list: UnsafeMutablePointer<AudioBufferList>, frameCount: Int, enabled: Bool = true) -> Bool {
+  private func bindChannels(_ list: UnsafeMutablePointer<AudioBufferList>, frameCount: Int, stride: Int) -> Bool {
     let buffers = UnsafeMutableAudioBufferListPointer(list)
-    guard buffers.count == (interleaved ? 1 : channelCount) else { return false }
-    let stride = interleaved ? channelCount : 1
-    for buffer in buffers {
+    guard channelCount > 0, frameCount >= 0, buffers.count == (interleaved ? 1 : channelCount) else { return false }
+    for index in buffers.indices {
+      let buffer = buffers[index]
       guard let data = buffer.mData, Int(buffer.mNumberChannels) == stride,
-        Int(buffer.mDataByteSize) >= frameCount * stride * MemoryLayout<Float>.stride
+        frameCount <= Int(buffer.mDataByteSize) / MemoryLayout<Float>.stride / stride
       else { return false }
+      let samples = data.assumingMemoryBound(to: Float.self)
       if interleaved {
         for channel in channels.indices {
-          channels[channel] = data.assumingMemoryBound(to: Float.self) + channel
+          channels[channel] = samples + channel
         }
+      } else {
+        channels[index] = samples
       }
     }
-    if interleaved == false {
-      for channel in channels.indices {
-        channels[channel] = buffers[channel].mData?.assumingMemoryBound(to: Float.self)
-      }
-    }
+    return true
+  }
+
+  func process(_ list: UnsafeMutablePointer<AudioBufferList>, frameCount: Int, enabled: Bool = true) -> Bool {
+    let stride = interleaved ? channelCount : 1
+    guard bindChannels(list, frameCount: frameCount, stride: stride) else { return false }
     guard enabled else { return true }
 
     for frame in 0 ..< frameCount {
@@ -114,8 +118,8 @@ final class RadioEqualizerDSP {
       let target = peak > Self.limiterThreshold ? pow(Self.limiterThreshold / peak, 0.9) : 1
       limiterGain += (target - limiterGain) * (target < limiterGain ? attack : release)
       let gain = Float(limiterGain)
-      for channel in channels.indices {
-        let sample = channels[channel]!.advanced(by: offset)
+      for channel in channels {
+        let sample = channel!.advanced(by: offset)
         sample.pointee = min(max(sample.pointee * gain, -1), 1)
       }
     }
@@ -165,6 +169,7 @@ final class RadioEqualizerDSP {
   @MainActor
   final class RadioEqualizerTap {
     let audioMix: AVAudioMix
+    let trackID: CMPersistentTrackID?
     var availability: RadioEqualizerAvailability {
       readAvailability()
     }
@@ -178,12 +183,15 @@ final class RadioEqualizerDSP {
     private let readProcessedFrames: () -> UInt64
 
     @available(iOS 27.0, *)
-    init?(settings: RadioEqualizerConfiguration) {
+    init?(settings: RadioEqualizerConfiguration, track: AVAssetTrack? = nil) {
       #if compiler(>=6.4)
       let context = RadioEqualizerTapContext()
       guard let tap = context.makeTap() else { return nil }
-      let parameters = AVMutableAudioMixInputParameters()
-      parameters.trackID = AVAudioMixInputParametersTrackID.mixID.rawValue
+      self.trackID = track?.trackID
+      let parameters = AVMutableAudioMixInputParameters(track: track)
+      if track == nil {
+        parameters.trackID = AVAudioMixInputParametersTrackID.mixID.rawValue
+      }
       parameters.audioTapProcessor = tap
       let mix = AVMutableAudioMix()
       mix.inputParameters = [parameters]

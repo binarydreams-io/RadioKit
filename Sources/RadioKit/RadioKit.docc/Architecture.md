@@ -17,13 +17,13 @@ This design does not support independent simultaneous players.
 
 1. The host assigns a ``RadioStation``.
 2. The player creates an ordered chain from ``RadioStation/streams``.
-3. ``RadioPlayer/play()`` activates system integration and creates an `AVPlayerItem`.
+3. ``RadioPlayer/play()`` activates system integration. A proxy candidate requires an HTTP check before item creation.
 4. Key-value observations translate `AVPlayer` state into observable RadioKit state.
-5. A failed item advances the chain or exhausts the station.
-6. Timed metadata updates ``RadioPlayer/rawMetadata`` and ``RadioPlayer/song``.
+5. Timed metadata updates ``RadioPlayer/rawMetadata`` and ``RadioPlayer/song``.
+6. A failed or ended item advances the chain or exhausts the station.
 
-An item generation value rejects callbacks from replaced items.
-Replacing or clearing a station cancels metadata work and resets observations.
+An item generation value rejects callbacks, timers, and permission decisions from replaced items.
+Pausing, switching candidates, and replacing a station share the same cleanup for observers, pending work, and metadata.
 
 ## Failure Boundaries
 
@@ -37,10 +37,9 @@ The host app decides whether to log, measure, or display those events.
 ## Artwork And Metadata Work
 
 ``RadioSong`` parses metadata on the main actor and performs optional MusicKit lookup in a task.
-``RadioArtwork`` fetches bounded image data and computes average color away from the main actor.
-
-Both objects use identity-based observation for task results.
-The player ignores artwork updates from a song or station that is no longer current.
+The artwork loader handles cache validation, bounded downloads, and image creation away from the main actor.
+``RadioArtwork`` publishes the result and computes average color with a shared Core Image context.
+The player observes the current song cover and station logo to keep Now Playing in sync with the displayed image.
 
 ## Application Boundary
 

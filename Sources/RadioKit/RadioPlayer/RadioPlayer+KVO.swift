@@ -22,13 +22,13 @@ extension RadioPlayer {
     switch timeControlStatus {
     case .waitingToPlayAtSpecifiedRate:
       stopListening()
+      guard generation == itemGeneration else { return }
       if let waitingReason {
         Log.debug("Player is waiting to play: \(waitingReason)")
       }
 
       if network == .unsatisfied {
-        shouldResumeAfterNetworkRecovery = isPlaybackRequested
-        pause(keepingStatus: .networkLost, preservingRecoveryIntent: true)
+        suspendForNetworkLoss()
       } else {
         status = .buffering
         playback = .playing
@@ -36,7 +36,7 @@ extension RadioPlayer {
       }
 
     case .playing:
-      guard allowsPlaybackContinuation() else { return }
+      guard isPlaybackRequested, playerItem != nil, allowsPlaybackContinuation() else { return }
       cancelBufferingTimeout()
       status = .playbackLikelyToKeepUp
       playback = .playing
@@ -77,13 +77,10 @@ extension RadioPlayer {
   func scheduleBufferingTimeout(until deadline: ContinuousClock.Instant? = nil) {
     guard bufferingTask == nil, !wasPlaybackActiveBeforeInterruption else { return }
     let deadline = deadline ?? .now + Self.bufferingTimeout
-    let generation = itemGeneration
-    bufferingTask = Task { @MainActor [weak self] in
-      guard await (try? Task.sleep(until: deadline, clock: .continuous)) != nil,
-            let self, !Task.isCancelled, itemGeneration == generation else { return }
-      bufferingTask = nil
-      if player.timeControlStatus != .playing {
-        advanceAfterStreamFailure()
+    bufferingTask = scheduleForCurrentItem(at: deadline) { radio in
+      radio.bufferingTask = nil
+      if radio.player.timeControlStatus != .playing {
+        radio.advanceAfterStreamFailure()
       }
     }
   }
@@ -94,28 +91,33 @@ extension RadioPlayer {
   }
 
   func advanceAfterStreamFailure() {
-    guard !wasPlaybackActiveBeforeInterruption, isPlaybackRequested, allowsPlaybackContinuation() else { return }
+    guard !wasPlaybackActiveBeforeInterruption, isPlaybackRequested else { return }
     if network == .unsatisfied {
-      shouldResumeAfterNetworkRecovery = isPlaybackRequested
-      pause(keepingStatus: .networkLost, preservingRecoveryIntent: true)
+      suspendForNetworkLoss()
       return
     }
 
-    guard let failed = currentPlaybackAttempt else { return }
+    guard allowsPlaybackContinuation(), let failed = currentPlaybackAttempt else { return }
     let generation = itemGeneration
     stopListening()
-    eventHandler?(.streamFailed(failed.candidate))
-    playbackFactHandler?(.streamFailed(failed))
+    guard itemGeneration == generation else { return }
+    report(.streamFailed(failed.candidate), fact: .streamFailed(failed))
     guard itemGeneration == generation, isPlaybackRequested, !wasPlaybackActiveBeforeInterruption else { return }
 
     guard chain?.advance() != nil else {
       pause(keepingStatus: .streamFailed, preservingRecoveryIntent: false)
-      eventHandler?(.stationExhausted(streamsTried: failed.number))
-      playbackFactHandler?(.stationExhausted(failed, streamsTried: failed.number))
+      report(.stationExhausted(streamsTried: failed.number), fact: .stationExhausted(failed, streamsTried: failed.number))
       return
     }
 
     prepareCurrentCandidate()
+  }
+
+  private func report(_ event: PlaybackEvent, fact: PlaybackFact) {
+    let generation = itemGeneration
+    eventHandler?(event)
+    guard itemGeneration == generation else { return }
+    playbackFactHandler?(fact)
   }
 }
 
@@ -124,7 +126,23 @@ extension RadioPlayer {
 extension RadioPlayer {
   func setupObservers() {
     resetObservers()
+    guard let playerItem else { return }
     let generation = itemGeneration
+
+    // A live stream can finish with a ready item and a paused player.
+    // A failure notification and a status change can describe the same item.
+    itemEndObservers = [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification].map { name in
+      NotificationCenter.default.addObserver(forName: name, object: playerItem, queue: nil) { [weak self] _ in
+        Task { @MainActor [weak self] in
+          guard let self, itemGeneration == generation, isPlaybackRequested else { return }
+          if wasPlaybackActiveBeforeInterruption {
+            itemEndedDuringInterruption = true
+          } else {
+            advanceAfterStreamFailure()
+          }
+        }
+      }
+    }
 
     timeControlStatusObserver = player.observe(
       \.timeControlStatus,
@@ -141,7 +159,7 @@ extension RadioPlayer {
       }
     }
 
-    statusObserver = playerItem?.observe(
+    statusObserver = playerItem.observe(
       \.status,
       options: [.new, .initial]
     ) { [weak self] item, _ in
@@ -154,6 +172,10 @@ extension RadioPlayer {
 
   func resetObservers() {
     cancelBufferingTimeout()
+    for observer in itemEndObservers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    itemEndObservers.removeAll()
     timeControlStatusObserver?.invalidate()
     timeControlStatusObserver = nil
     statusObserver?.invalidate()
